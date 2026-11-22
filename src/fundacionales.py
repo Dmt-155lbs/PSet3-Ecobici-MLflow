@@ -154,7 +154,8 @@ def predecir_llm(filas: pd.DataFrame, perfiles: np.ndarray, modelo: str,
 
     load_dotenv(RAIZ / ".env", override=False)
     clave = os.environ.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY ")
-    cliente = genai.Client(api_key=clave.strip())
+    cliente = genai.Client(api_key=clave.strip(), http_options=types.HttpOptions(
+        timeout=30_000, retry_options=types.HttpRetryOptions(attempts=1)))  # 30 s; reintentos abajo
     series, pos = _cargar(ruta_series)
     res = []
     for (_, fila), perfil in zip(filas.iterrows(), perfiles):
@@ -168,8 +169,7 @@ def predecir_llm(filas: pd.DataFrame, perfiles: np.ndarray, modelo: str,
                     config=types.GenerateContentConfig(
                         temperature=0, response_mime_type="application/json"))
                 texto = r.text or ""
-                m = re.search(r"-?\d+(\.\d+)?", json.dumps(json.loads(texto)))
-                pred = float(m.group()) if m else np.nan
+                pred = _numero(json.loads(texto))
                 break
             except Exception as e:  # limite de cuota o JSON malformado
                 texto = f"{type(e).__name__}: {e}"[:300]
@@ -178,6 +178,24 @@ def predecir_llm(filas: pd.DataFrame, perfiles: np.ndarray, modelo: str,
                     "seg": time.perf_counter() - t0, "prompt": prompt})
         time.sleep(pausa)
     return pd.DataFrame(res, index=filas.index)
+
+
+def _numero(obj) -> float:
+    """Valor numerico de la respuesta JSON. Se lee el VALOR, no el texto: la clave
+    'salidas_prox_60m' contiene un 60 que una regex sobre el texto tomaria por la prediccion."""
+    if isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        return float(obj)
+    if isinstance(obj, dict):
+        for v in obj.values():
+            x = _numero(v)
+            if not np.isnan(x):
+                return x
+    if isinstance(obj, list) and obj:
+        return _numero(obj[0])
+    if isinstance(obj, str):
+        m = re.search(r"-?\d+(\.\d+)?", obj)
+        return float(m.group()) if m else np.nan
+    return np.nan
 
 
 def _cargar(ruta: str):

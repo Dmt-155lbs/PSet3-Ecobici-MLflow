@@ -26,7 +26,7 @@ from src.pipeline import FAMILIAS, columnas_entrada, metricas
 
 EXPERIMENTO = "ecobici-rebalanceo"
 NOMBRE_MODELO = "ecobici-modelo"
-URI = os.environ.get("MLFLOW_TRACKING_URI", "http://localhost:5000")
+URI = os.environ.get("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
 
 
 def configurar() -> str:
@@ -34,6 +34,26 @@ def configurar() -> str:
     exp = mlflow.set_experiment(EXPERIMENTO)
     warnings.filterwarnings("ignore", message=".*Inferred schema contains integer.*")
     return exp.experiment_id
+
+
+# --------------------------------------------------------------- reanudar
+def corrida_existente(nombre: str, datos_hash: str, fase: str | None = None,
+                      marca: str | None = None):
+    """Ultima corrida con ese nombre y ese hash de datos que ya termino su trabajo.
+
+    Sirve para reanudar un notebook que se cayo a la mitad: lo que ya quedo en
+    MLflow no se vuelve a entrenar. `marca` es una metrica que solo existe al
+    final de la corrida (si se da, basta con que exista aunque el estado no sea
+    FINISHED, p. ej. una corrida padre interrumpida y luego completada).
+    """
+    filtro = f"tags.mlflow.runName = '{nombre}' and params.datos_hash = '{datos_hash}'"
+    if fase:
+        filtro += f" and tags.fase = '{fase}'"
+    for r in mlflow.search_runs(filter_string=filtro, order_by=["attributes.start_time DESC"],
+                                output_format="list", max_results=20):
+        if (marca and marca in r.data.metrics) or (not marca and r.info.status == "FINISHED"):
+            return r
+    return None
 
 
 def commit_git() -> str:
@@ -82,7 +102,17 @@ def evaluar_cv(pipe, X: pd.DataFrame, y: np.ndarray, cortes, max_filas_train_eva
     return res
 
 
-def _log_modelo(modelo, X: pd.DataFrame, nombre: str = "modelo"):
+LIMITE_MODELO_MB = 400  # un Random Forest de hojas puras pesa varios GB y cuelga el proxy HTTP
+
+
+def _log_modelo(modelo, X: pd.DataFrame, nombre: str = "modelo", forzar: bool = False):
+    import pickle
+
+    mb = len(pickle.dumps(modelo, protocol=pickle.HIGHEST_PROTOCOL)) / 2**20
+    mlflow.log_metric("tamano_modelo_mb", mb)
+    if mb > LIMITE_MODELO_MB and not forzar:
+        mlflow.set_tag("modelo_serializado", f"omitido: {mb:.0f} MB > {LIMITE_MODELO_MB} MB")
+        return None
     cols = [c for c in columnas_entrada() if c in X.columns]
     ejemplo = X[cols].head(5).copy()
     ejemplo["fecha"] = ejemplo["fecha"].astype(str)
@@ -97,9 +127,18 @@ def registrar_corrida(nombre: str, familia: str, pipe, X: pd.DataFrame, y: np.nd
                       ajustar_completo: bool = True, log_modelo: bool = True,
                       nested: bool = False, tags_extra: dict | None = None,
                       metricas_extra: dict | None = None,
-                      n_eval_train: int = 200_000) -> tuple[str, dict, object]:
-    """Evalua con CV, (opcional) reentrena con todo X y registra la corrida."""
+                      n_eval_train: int = 200_000, reanudar: bool = True) -> tuple[str, dict, object]:
+    """Evalua con CV, (opcional) reentrena con todo X y registra la corrida.
+
+    Con reanudar=True, si ya hay una corrida TERMINADA con el mismo nombre, fase y
+    hash de datos, no se reentrena: se devuelven sus metricas (y modelo=None).
+    """
     params = dict(params or {})
+    if reanudar and not nested:
+        previa = corrida_existente(nombre, meta_datos["datos_hash"], fase)
+        if previa is not None:
+            print(f"[reanudado] {nombre}: ya estaba en MLflow (run {previa.info.run_id[:8]})")
+            return previa.info.run_id, dict(previa.data.metrics), None
     with mlflow.start_run(run_name=nombre, nested=nested) as run:
         mlflow.set_tags({
             "fase": fase,

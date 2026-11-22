@@ -116,10 +116,11 @@ def _compactar(df: pd.DataFrame) -> pd.DataFrame:
             df[c] = pd.to_datetime(s)
         elif c in ("estacion_codigo", "tamano", "periodo_del_dia"):
             df[c] = s.astype("category")
-        elif s.dtype == bool or c.startswith("es_") or c == "tuvo_estado_critico":
-            df[c] = s.astype("float32")  # bool con nulos -> 0/1/NaN
-        elif pd.api.types.is_numeric_dtype(s):
+        elif pd.api.types.is_numeric_dtype(s) and s.dtype != bool:
             df[c] = s.astype("float32")
+        else:  # booleanos de Snowflake (con nulos llegan como object) -> 0/1/NaN
+            df[c] = pd.to_numeric(s.map({True: 1, False: 0}).where(s.notna()),
+                                  errors="coerce").astype("float32")
     return df
 
 
@@ -236,8 +237,8 @@ def cortes_temporales(fechas: pd.Series, n_splits: int = 3,
     """
     from sklearn.model_selection import TimeSeriesSplit
 
-    dias = np.array(sorted(pd.to_datetime(fechas).unique()))
-    f = pd.to_datetime(fechas).values
+    f = pd.to_datetime(fechas).to_numpy(dtype="datetime64[ns]")
+    dias = np.unique(f)
     cortes = []
     for idx_tr, idx_va in TimeSeriesSplit(n_splits=n_splits, gap=gap_dias).split(dias):
         tr = np.flatnonzero(np.isin(f, dias[idx_tr]))

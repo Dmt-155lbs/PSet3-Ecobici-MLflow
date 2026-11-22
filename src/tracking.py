@@ -96,7 +96,8 @@ def registrar_corrida(nombre: str, familia: str, pipe, X: pd.DataFrame, y: np.nd
                       cortes, meta_datos: dict, fase: str, params: dict | None = None,
                       ajustar_completo: bool = True, log_modelo: bool = True,
                       nested: bool = False, tags_extra: dict | None = None,
-                      metricas_extra: dict | None = None) -> tuple[str, dict, object]:
+                      metricas_extra: dict | None = None,
+                      n_eval_train: int = 200_000) -> tuple[str, dict, object]:
     """Evalua con CV, (opcional) reentrena con todo X y registra la corrida."""
     params = dict(params or {})
     with mlflow.start_run(run_name=nombre, nested=nested) as run:
@@ -111,14 +112,14 @@ def registrar_corrida(nombre: str, familia: str, pipe, X: pd.DataFrame, y: np.nd
         mlflow.log_params({"semilla": SEMILLA, **{f"modelo__{k}": v for k, v in params.items()}})
         mlflow.log_params(meta_datos)
 
-        res = evaluar_cv(pipe, X, y, cortes)
+        res = evaluar_cv(pipe, X, y, cortes, max_filas_train_eval=n_eval_train)
         modelo = None
         if ajustar_completo:
             modelo = clone(pipe)
             t0 = time.perf_counter()
             modelo.fit(X, y)
             res["seg_entrenamiento"] = time.perf_counter() - t0
-            idx = np.random.default_rng(SEMILLA).choice(len(X), min(len(X), 200_000), replace=False)
+            idx = np.random.default_rng(SEMILLA).choice(len(X), min(len(X), n_eval_train), replace=False)
             t0 = time.perf_counter()
             pred = modelo.predict(X.iloc[idx])
             res["seg_inferencia_por_1000"] = 1000 * (time.perf_counter() - t0) / len(idx)

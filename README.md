@@ -1,0 +1,119 @@
+# PSet #3 — Experimentación y selección del modelo: Ecobici CDMX
+
+Modelo de **salidas de bicicletas por estación en los próximos 60 minutos**, base del
+rebalanceo predictivo del PSet #1 (idea C): el flujo predicho, sumado al inventario en vivo del
+GBFS, da el inventario proyectado que dispara alertas (≤10 % o ≥90 % de la capacidad).
+
+```
+OBT (Snowflake, PSet #2) → EDA → Features → Pipeline → Líneas base → Candidatos → Tuning → Selección → Model Registry
+```
+
+| | |
+|---|---|
+| Datos | `ECOBICI.OBT.OBT_ESTACION_VENTANA`: 682 estaciones × 426 días × 96 franjas (27,9 M filas), sep-2025 → oct-2026 |
+| Target | `y_salidas_prox_60m` (regresión) |
+| Validación | CV temporal (TimeSeriesSplit por día), 3 pliegues, 1 día de hueco; test = octubre 2026 |
+| Métrica técnica | MAE |
+| Métrica de negocio | Costo asimétrico 3:1 (subestimar cuesta el triple) + recall@10 de estados críticos con inventario GBFS |
+| Tracking | MLflow 3.11 en Docker (Postgres + artifact store), experimento `ecobici-rebalanceo` |
+| Registro | `ecobici-modelo`, alias `champion` y `challenger` |
+
+Memo técnico: [`docs/PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf`](docs/) ·
+todas las corridas: [`docs/corridas.csv`](docs/corridas.csv)
+
+---
+
+## 1. Requisitos
+
+- Docker Desktop
+- Python 3.12 y `pip install -r requirements.txt`
+- Acceso a la cuenta de Snowflake donde corrió el pipeline del PSet #2
+  ([repo del PSet #2](https://github.com/Dmt-155lbs/PSet2-Ecobici-Pipeline))
+- Una API key de Gemini para la prueba de LLM por prompting (notebook 03)
+- ~12 GB de RAM libres (la OBT completa ocupa ~4 GB en memoria)
+
+## 2. Levantar MLflow
+
+```bash
+docker compose up -d --build
+```
+
+Abre http://localhost:5000. Son dos contenedores:
+
+| Servicio | Papel |
+|---|---|
+| `mlflow-db` (Postgres 16) | **Backend store**: parámetros, métricas, tags y Model Registry |
+| `mlflow` (MLflow 3.11.1) | Servidor de tracking; **artifact store** en la carpeta `./mlartifacts` (bind mount), servido por HTTP (`--serve-artifacts`) |
+
+Si el puerto 5000 está ocupado: `PUERTO_MLFLOW=5001` en `.env` y
+`MLFLOW_TRACKING_URI=http://localhost:5001`.
+
+## 3. Conexión a Snowflake
+
+```bash
+cp .env.example .env
+```
+
+Completar `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD` (y `GEMINI_API_KEY`).
+`src/datos.py` lee el `.env` con `python-dotenv`. El `.env` está en `.gitignore`: **nunca** se sube.
+
+La primera vez, `cargar_obt()` descarga la OBT (~2 min) y la guarda en `data/obt.parquet`
+(también ignorado por git) para no reanudar el warehouse en cada *Run All*. Con
+`cargar_obt(refrescar=True)` se vuelve a leer de Snowflake. Cada corrida registra el **hash**
+del conjunto que usó, así que un cambio en la OBT se detecta.
+
+### Datos GBFS capturados fuera de Kestra
+
+El feed GBFS no tiene histórico publicado. Entre el 21-oct y el 22-nov se capturó cada 2 min por
+dos vías: una VM de Oracle Cloud (24/7) y una tarea programada en una laptop. Se cargan a Bronze
+con [`scripts/cargar_gbfs_historico.py`](scripts/cargar_gbfs_historico.py) y luego se reconstruye
+la OBT con el pipeline del PSet #2 (`dbt build` + Spark):
+
+```bash
+docker run --rm --env-file ../pset_2/.env -v "<ruta>/datos_ecobici/raw:/datos/raw:ro" \
+  -v "$PWD/scripts:/scripts:ro" pset2-ingesta:latest \
+  python /scripts/cargar_gbfs_historico.py --raiz /datos/raw --fuente vm
+```
+
+## 4. Orden de ejecución de los notebooks
+
+Desde `notebooks/`, cada uno con **Restart & Run All** (la salida guardada es la evidencia):
+
+| # | Notebook | Qué hace | Tiempo aprox. |
+|---|---|---|---|
+| 1 | `01_eda.ipynb` | Tamaño, tipos, faltantes, distribución del target, atípicos (IQR y Z), Spearman, hallazgos | 5 min |
+| 2 | `02_features.ipynb` | División train/test, CV, features derivadas con ablación, **pruebas de no-fuga**; construye la serie para Chronos | 10 min |
+| 3 | `03_baseline_candidatos.ipynb` | 2 líneas base + 5 familias (Ridge, Random Forest, LightGBM, MLP, Chronos-Bolt) + LLM (Gemini) | 60 min |
+| 4 | `04_tuning.ipynb` | Optuna sobre los 3 mejores, 30 corridas hijas cada uno | 2–3 h |
+| 5 | `05_seleccion.ipynb` | Ganador vs. segundo, test único, recall@k, registro `champion`/`challenger`, reproducción desde el registro, `docs/corridas.csv` | 30 min |
+
+```bash
+cd notebooks
+jupyter nbconvert --to notebook --execute --inplace 01_eda.ipynb   # y así con cada uno
+```
+
+## 5. Estructura
+
+```
+pset_3/
+├── docker-compose.yml          MLflow + Postgres (backend) + volumen de artefactos
+├── mlflow/Dockerfile           Servidor MLflow con driver de Postgres
+├── .env.example
+├── requirements.txt
+├── notebooks/01..05_*.ipynb
+├── src/
+│   ├── datos.py                OBT -> DataFrame, hash, división, muestra, CV temporal
+│   ├── pipeline.py             Features, Pipeline + ColumnTransformer, modelos, métricas
+│   ├── tracking.py             Evaluación con CV y registro estándar en MLflow
+│   └── fundacionales.py        Chronos-Bolt (zero-shot) y LLM por prompting
+├── scripts/cargar_gbfs_historico.py
+└── docs/
+    ├── corridas.csv            Export de mlflow.search_runs
+    ├── img/                    Gráficos del memo
+    └── PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf
+```
+
+## 6. Costos
+
+Snowflake: recarga del pipeline del PSet #2 (14 meses, 21,9 M de viajes) y lectura de la OBT,
+con el warehouse XSMALL y el monitor de recursos de 40 créditos. El entrenamiento corre en local.

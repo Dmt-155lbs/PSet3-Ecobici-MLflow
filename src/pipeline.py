@@ -47,8 +47,9 @@ COLUMNAS_EXCLUIDAS = {
     "y_*": "objetivos: describen t+1..t+4 (futuro)",
     "bicis_al_cierre, anclajes_al_cierre, capacidad_en_snapshot, n_snapshots, "
     "pct_tiempo_vacia, pct_tiempo_llena, tuvo_estado_critico":
-        "inventario GBFS: existe al cierre de t, pero solo en los 26 dias con "
-        "captura (<7% de las filas). Se usa en la metrica operativa, no como feature",
+        "inventario GBFS: existe al cierre de t, pero solo en los 6 dias con "
+        "viajes y captura a la vez (1,4% de las filas). Se usa en la metrica "
+        "operativa, no como feature",
     "salidas_censuradas, llegadas_censuradas": "derivadas del GBFS (misma razon)",
     "estacion_codigo": "682 categorias: entra via perfil_estacional (codificacion "
                        "por objetivo ajustada en train), no one-hot",
@@ -268,3 +269,40 @@ def metricas(y, yhat) -> dict:
         "costo_asimetrico": costo_asimetrico(y, yhat),
         "bicis_no_anticipadas_media": float(np.mean(np.clip(y - yhat, 0, None))),
     }
+
+
+# ------------------------------------------------- metrica operativa (GBFS)
+UMBRAL_BAJO, UMBRAL_ALTO = 0.10, 0.90
+
+
+def urgencia(bicis, capacidad, salidas_pred=0.0, llegadas_pred=0.0) -> np.ndarray:
+    """Formula del PSet #1: inventario proyectado = inventario actual + flujo predicho.
+
+    Devuelve cuanto (en fraccion de la capacidad) el inventario proyectado a 60 min
+    cae por debajo del 10% o sube por encima del 90%. Mayor = mas urgente.
+    """
+    cap = np.maximum(np.asarray(capacidad, dtype="float64"), 1)
+    proy = np.asarray(bicis, dtype="float64") + np.asarray(llegadas_pred) - np.asarray(salidas_pred)
+    return np.maximum(UMBRAL_BAJO * cap - proy, proy - UMBRAL_ALTO * cap) / cap
+
+
+def recall_at_k(df: pd.DataFrame, score: str, k: int = 10, cada: int = 4) -> pd.DataFrame:
+    """Metrica operativa: cada hora el operador atiende k estaciones (k camiones).
+
+    Se evalua al inicio de cada hora (franja_key % cada == 0) sobre las estaciones que
+    NO estan criticas al cierre de t (lo que interesa es anticipar). Acierto = estacion
+    del top-k por `score` que entra en estado critico (0 bicis o 0 anclajes) en los
+    proximos 60 min. recall@k = aciertos / min(k, criticas reales): 1 = el operador
+    habria atendido todas las que podia atender.
+    """
+    d = df[(df["franja_key"] % cada == 0)].copy()
+    filas = []
+    for (fecha, fk), g in d.groupby(["fecha", "franja_key"], observed=True):
+        pos = int(g["y_critica_prox_60m"].sum())
+        if pos == 0:
+            continue
+        top = g.nlargest(k, score)
+        filas.append({"fecha": fecha, "franja_key": fk, "criticas": pos,
+                      "aciertos": int(top["y_critica_prox_60m"].sum()),
+                      "posibles": min(k, pos)})
+    return pd.DataFrame(filas)

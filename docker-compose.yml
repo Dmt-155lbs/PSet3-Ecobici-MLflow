@@ -6,7 +6,10 @@
 #
 # Dos almacenes separados, como pide el enunciado:
 #   backend store  -> Postgres: parametros, metricas, tags, registro de modelos
-#   artifact store -> volumen mlflow-artifacts: modelos serializados, graficas
+#   artifact store -> carpeta ./mlartifacts del repo (bind mount, ignorada por
+#                     git): modelos serializados, tablas y graficas. Se usa una
+#                     carpeta del host y no un volumen de Docker porque un Random
+#                     Forest serializado pesa varios GB y asi se elige el disco.
 #
 # --serve-artifacts hace que el cliente (los notebooks) suba los artefactos por
 # HTTP al servidor. Asi el notebook no necesita acceso al disco del contenedor y
@@ -50,9 +53,8 @@ services:
     ports:
       - "${PUERTO_MLFLOW:-5000}:5000"
     volumes:
-      - mlflow-artifacts:/mlartifacts
+      - ./mlartifacts:/mlartifacts
     restart: unless-stopped
 
 volumes:
   mlflow-db:
-  mlflow-artifacts:

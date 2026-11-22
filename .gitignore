@@ -1,0 +1,16 @@
+# Secretos: nunca al repositorio
+.env
+*.env
+!.env.example
+
+# Datos locales y cache (se regeneran desde Snowflake con src/datos.py)
+data/
+*.parquet
+mlruns/
+mlartifacts/
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/

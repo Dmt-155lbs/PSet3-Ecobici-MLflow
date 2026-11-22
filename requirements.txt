@@ -1,0 +1,21 @@
+# Cliente del PSet #3 (notebooks y src/). Python 3.12.
+# La version de mlflow debe coincidir con la del servidor (mlflow/Dockerfile).
+mlflow==3.11.1
+scikit-learn==1.8.0
+lightgbm==4.6.0
+optuna==4.9.0
+pandas==2.3.3
+numpy==2.4.3
+pyarrow==23.0.1
+matplotlib==3.10.8
+seaborn==0.13.2
+scipy
+snowflake-connector-python[pandas]==5.2.0
+python-dotenv==1.2.2
+# Estado del arte (zero-shot) y LLM por prompting
+torch==2.15.0
+chronos-forecasting==2.3.2
+google-genai==3.6.1
+# Ejecucion de notebooks
+ipykernel==7.4.0
+nbconvert==7.17.2

@@ -83,9 +83,9 @@ Desde `notebooks/`, cada uno con **Restart & Run All** (la salida guardada es la
 |---|---|---|---|
 | 1 | `01_eda.ipynb` | Tamaño, tipos, faltantes, distribución del target, atípicos (IQR y Z), Spearman, hallazgos | 5 min |
 | 2 | `02_features.ipynb` | División train/test, CV, features derivadas con ablación, **pruebas de no-fuga**; construye la serie para Chronos | 10 min |
-| 3 | `03_baseline_candidatos.ipynb` | 2 líneas base + 5 familias (Ridge, Random Forest, LightGBM, MLP, Chronos-Bolt) + LLM (Gemini) | 60 min |
-| 4 | `04_tuning.ipynb` | Optuna sobre los 3 mejores, 30 corridas hijas cada uno | 2–3 h |
-| 5 | `05_seleccion.ipynb` | Ganador vs. segundo, test único, recall@k, registro `champion`/`challenger`, reproducción desde el registro, `docs/corridas.csv` | 30 min |
+| 3 | `03_baseline_candidatos.ipynb` | 2 líneas base + 5 familias (Ridge, Random Forest, LightGBM, MLP, Chronos-Bolt) + LLM (`gemini-3.5-flash-lite`) | 60 min |
+| 4 | `04_tuning.ipynb` | Optuna sobre los 3 mejores, 30 corridas hijas cada uno (reanudable) | 3 h (MLP: 2 h 15) |
+| 5 | `05_seleccion.ipynb` | Ganador vs. segundo, test único, recall@k, registro `champion`/`challenger`, reproducción desde el registro, `docs/corridas.csv` | 50 min |
 
 ```bash
 cd notebooks

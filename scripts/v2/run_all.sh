@@ -55,6 +55,15 @@ paso() {  # paso <nombre> <hilos> <comando...>
 
 nb() { (cd notebooks && jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "$1"); }
 
+# commit por fase: solo notebooks ejecutados y docs (datos, MLflow y .env estan en .gitignore).
+# Sin push: lo hace Daniel. Si no hay cambios o git falla, no detiene la corrida.
+commit_fase() {  # commit_fase <mensaje>
+  git add notebooks docs 2>/dev/null
+  if ! git diff --cached --quiet; then
+    git commit -q -m "$1" && nota "commit: $1 ($(git rev-parse --short HEAD))" || nota "AVISO: no pude hacer commit de: $1"
+  fi
+}
+
 gpu_libre() { nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits | sort -t, -k2 -n | head -1 | cut -d, -f1; }
 
 nota "=== run_all v2 (commit $(git rev-parse --short HEAD)) ==="
@@ -63,6 +72,7 @@ bash scripts/v2/mlflow.sh || { nota "FALLO: no levanta MLflow"; exit 1; }
 # 2. EDA y features (construye la serie de Chronos)
 paso nb01 32 nb 01_eda.ipynb || exit 1
 paso nb02 32 nb 02_features.ipynb || exit 1
+commit_fase "v2 Fases 1-2: EDA y features ejecutados con el 100 % de los datos"
 
 # 3. candidatos en paralelo (8 + 32 + 16 + 8 = 64 hilos)
 paso cand_ligeros 8 python scripts/v2_candidato.py ligeros &
@@ -100,8 +110,11 @@ wait
 
 # 5. notebooks finales (todo el CPU del presupuesto, uno a la vez)
 paso nb03 64 nb 03_baseline_candidatos.ipynb || exit 1
+commit_fase "v2 Fase 3: baselines, candidatos y curva de aprendizaje con el 100 % de los datos"
 ( export PSET_TUNING_SOLO_LEER=1; paso nb04 64 nb 04_tuning.ipynb ) || exit 1
+commit_fase "v2 Fase 4: tuning con Optuna (30 configuraciones por modelo)"
 paso nb05 64 nb 05_seleccion.ipynb || exit 1
+commit_fase "v2 Fase 5: seleccion, prueba unica en test, Model Registry y export de corridas"
 
 # 6. listo
 nota "=== TERMINADO: notebooks 01-05 ejecutados con el 100 % de los datos ==="

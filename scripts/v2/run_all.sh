@@ -79,11 +79,13 @@ paso nb02 32 nb 02_features.ipynb || exit 1
 commit_fase "v2 Fases 1-2: EDA y features ejecutados con el 100 % de los datos"
 
 # 3. candidatos en paralelo (8 + 32 + 16 + 8 = 64 hilos)
-paso cand_ligeros 8 python scripts/v2_candidato.py ligeros &
-paso cand_random_forest 32 python scripts/v2_candidato.py random_forest &
-paso cand_mlp 16 python scripts/v2_candidato.py mlp &
-( export CUDA_VISIBLE_DEVICES=$(gpu_libre); paso cand_chronos 8 python scripts/v2_candidato.py chronos_bolt ) &
-wait
+# OJO: `wait` sin argumentos tambien esperaria al guardian (bucle infinito): se espera por PID.
+CAND=()
+paso cand_ligeros 8 python scripts/v2_candidato.py ligeros & CAND+=($!)
+paso cand_random_forest 32 python scripts/v2_candidato.py random_forest & CAND+=($!)
+paso cand_mlp 16 python scripts/v2_candidato.py mlp & CAND+=($!)
+( export CUDA_VISIBLE_DEVICES=$(gpu_libre); paso cand_chronos 8 python scripts/v2_candidato.py chronos_bolt ) & CAND+=($!)
+wait "${CAND[@]}"
 for g in ligeros random_forest mlp; do [ -f "$EST/cand_$g.ok" ] || { nota "faltan candidatos: me detengo"; exit 1; }; done
 
 # 4. tuning en paralelo del top 3 (por CV MAE de los candidatos), con fecha de corte
@@ -110,7 +112,7 @@ while pgrep -f "scripts/v2_tuning.py" >/dev/null; do
   fi
   sleep 300
 done
-wait
+[ ${#PIDS[@]} -gt 0 ] && wait "${PIDS[@]}"
 
 # 5. notebooks finales (todo el CPU del presupuesto, uno a la vez)
 paso nb03 64 nb 03_baseline_candidatos.ipynb || exit 1

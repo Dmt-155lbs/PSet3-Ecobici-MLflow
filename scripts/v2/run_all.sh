@@ -79,6 +79,10 @@ paso nb02 32 nb 02_features.ipynb || exit 1
 commit_fase "v2 Fases 1-2: EDA y features ejecutados con el 100 % de los datos"
 
 # 3. candidatos en paralelo (8 + 32 + 16 + 8 = 64 hilos)
+# El experimento se crea aqui, una sola vez: si lo crean 4 procesos a la vez, alguno termina
+# registrando en el experimento Default (0) y defaults_candidatos ya no lo ve (paso con el RF).
+python -c "from src.tracking import configurar; print('experimento', configurar())" >> "$LOG/experimento.log" 2>&1 \
+  || { nota "FALLO: no pude crear el experimento de MLflow"; exit 1; }
 # OJO: `wait` sin argumentos tambien esperaria al guardian (bucle infinito): se espera por PID.
 CAND=()
 paso cand_ligeros 8 python scripts/v2_candidato.py ligeros & CAND+=($!)

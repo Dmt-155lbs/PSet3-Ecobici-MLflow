@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
+from src.config import HILOS
 from sklearn.base import BaseEstimator, RegressorMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
@@ -177,10 +179,36 @@ class PerfilEstacionalRegressor(BaseEstimator, RegressorMixin):
         return self.perfil_._codificar(X)
 
 
+class PerfilCostoRegressor(BaseEstimator, RegressorMixin):
+    """Linea base de negocio AJUSTADA AL COSTO 3:1 (agregada en la v2).
+
+    El perfil predice el promedio; el costo 3:1 se minimiza prediciendo un poco
+    mas alto. Esta linea base multiplica el perfil por el factor c que minimiza
+    el costo asimetrico EN EL TRAIN (c en 0,8 .. 2,5). Responde a la pregunta:
+    "¿el modelo gana solo por predecir mas alto, o gana de verdad?".
+    """
+
+    def __init__(self, m: float = 10.0, w_fn: float = 3.0, w_fp: float = 1.0):
+        self.m, self.w_fn, self.w_fp = m, w_fn, w_fp
+
+    def fit(self, X, y):
+        y = np.asarray(y, dtype="float64")
+        self.perfil_ = PerfilEstacional(m=self.m).fit(X, y)
+        base = self.perfil_._codificar(X)
+        grilla = np.round(np.arange(0.8, 2.501, 0.05), 2)
+        costos = [costo_asimetrico(y, c * base, self.w_fn, self.w_fp) for c in grilla]
+        self.factor_ = float(grilla[int(np.argmin(costos))])
+        return self
+
+    def predict(self, X):
+        return self.factor_ * self.perfil_._codificar(X)
+
+
 # ----------------------------------------------------------------- modelos
 FAMILIAS = {
     "dummy": "baseline",
     "perfil_estacional": "baseline",
+    "perfil_costo": "baseline",
     "ridge": "lineal_regularizado",
     "random_forest": "bagging",
     "lightgbm": "boosting",
@@ -195,15 +223,17 @@ def crear_estimador(familia: str, semilla: int = 42, **params):
         return DummyRegressor(strategy=params.pop("strategy", "median"), **params)
     if familia == "perfil_estacional":
         return PerfilEstacionalRegressor(**params)
+    if familia == "perfil_costo":
+        return PerfilCostoRegressor(**params)
     if familia == "ridge":
         from sklearn.linear_model import Ridge
         return Ridge(random_state=semilla, **params)
     if familia == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
-        return RandomForestRegressor(random_state=semilla, n_jobs=-1, **params)
+        return RandomForestRegressor(random_state=semilla, n_jobs=HILOS, **params)
     if familia == "lightgbm":
         from lightgbm import LGBMRegressor
-        return LGBMRegressor(random_state=semilla, n_jobs=-1, verbose=-1, **params)
+        return LGBMRegressor(random_state=semilla, n_jobs=HILOS, verbose=-1, **params)
     if familia == "mlp":
         from sklearn.neural_network import MLPRegressor
         return MLPRegressor(random_state=semilla, **params)
@@ -222,7 +252,7 @@ def crear_pipeline(familia: str, semilla: int = 42, **params) -> Pipeline:
         estacion, no la fila tabular (ver src/fundacionales.py).
     """
     est = crear_estimador(familia, semilla=semilla, **params)
-    if familia in ("dummy", "perfil_estacional", "chronos_bolt"):
+    if familia in ("dummy", "perfil_estacional", "perfil_costo", "chronos_bolt"):
         return Pipeline([("modelo", est)])
     return Pipeline([
         ("derivadas", FeaturesDerivadas()),

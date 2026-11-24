@@ -24,8 +24,8 @@ from sklearn.base import clone
 from src.datos import RAIZ, SEMILLA, TARGET
 from src.pipeline import FAMILIAS, columnas_entrada, metricas
 
-EXPERIMENTO = "ecobici-rebalanceo"
-NOMBRE_MODELO = "ecobici-modelo"
+EXPERIMENTO = os.environ.get("PSET_EXPERIMENTO", "ecobici-rebalanceo")
+NOMBRE_MODELO = os.environ.get("PSET_MODELO", "ecobici-modelo")
 URI = os.environ.get("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
 
 
@@ -105,10 +105,21 @@ def evaluar_cv(pipe, X: pd.DataFrame, y: np.ndarray, cortes, max_filas_train_eva
 LIMITE_MODELO_MB = 400  # un Random Forest de hojas puras pesa varios GB y cuelga el proxy HTTP
 
 
+def _mb_estimado_bosque(modelo):
+    """Tamano aproximado de un bosque de sklearn sin serializarlo (~80 bytes por nodo)."""
+    est = getattr(modelo, "steps", [[None, modelo]])[-1][1]
+    arboles = getattr(est, "estimators_", None)
+    if arboles is None or not hasattr(arboles[0], "tree_"):
+        return None
+    return sum(a.tree_.node_count for a in arboles) * 80 / 2**20
+
+
 def _log_modelo(modelo, X: pd.DataFrame, nombre: str = "modelo", forzar: bool = False):
     import pickle
 
-    mb = len(pickle.dumps(modelo, protocol=pickle.HIGHEST_PROTOCOL)) / 2**20
+    mb = _mb_estimado_bosque(modelo)  # un RF de 100 GB no se serializa solo para medirlo
+    if mb is None:
+        mb = len(pickle.dumps(modelo, protocol=pickle.HIGHEST_PROTOCOL)) / 2**20
     mlflow.log_metric("tamano_modelo_mb", mb)
     if mb > LIMITE_MODELO_MB and not forzar:
         mlflow.set_tag("modelo_serializado", f"omitido: {mb:.0f} MB > {LIMITE_MODELO_MB} MB")

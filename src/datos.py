@@ -210,7 +210,7 @@ def separar_train_test(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return train.reset_index(drop=True), test.reset_index(drop=True)
 
 
-def muestra_desarrollo(train: pd.DataFrame, frac: float = 0.04,
+def muestra_desarrollo(train: pd.DataFrame, frac: float | None = None,
                        semilla: int = SEMILLA) -> pd.DataFrame:
     """Submuestra para candidatos y tuning: frac de las filas DE CADA DIA.
 
@@ -220,6 +220,11 @@ def muestra_desarrollo(train: pd.DataFrame, frac: float = 0.04,
     garantiza que todos los dias, meses, feriados, estaciones y horas sigan
     representados. Se ordena por tiempo para que la CV temporal sea valida.
     """
+    from src.config import FRAC_DEV
+
+    frac = FRAC_DEV if frac is None else frac
+    if frac >= 1:  # v2: todo el train (mismo orden que la muestra)
+        return train.sort_values(["fecha", "franja_key", "estacion_codigo"]).reset_index(drop=True)
     m = (train.groupby("fecha", group_keys=False, observed=True)
               .sample(frac=frac, random_state=semilla))
     return m.sort_values(["fecha", "franja_key", "estacion_codigo"]).reset_index(drop=True)

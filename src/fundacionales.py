@@ -82,9 +82,11 @@ class ChronosBoltRegressor(BaseEstimator, RegressorMixin, _ConSeries):
         if not hasattr(self, "_pipe") or self._pipe is None:
             import torch
             from chronos import BaseChronosPipeline
-            torch.set_num_threads(os.cpu_count() or 4)
+            from src.config import DISPOSITIVO, hilos_torch
+
+            torch.set_num_threads(hilos_torch())
             self._pipe = BaseChronosPipeline.from_pretrained(
-                self.modelo_id, device_map="cpu", torch_dtype=torch.float32)
+                self.modelo_id, device_map=DISPOSITIVO, torch_dtype=torch.float32)
         return self._pipe
 
     def __getstate__(self):  # no serializar los pesos: se descargan por modelo_id
@@ -109,8 +111,18 @@ class ChronosBoltRegressor(BaseEstimator, RegressorMixin, _ConSeries):
             for i in range(0, len(X), self.lote):
                 q, _ = pipe.predict_quantiles(torch.from_numpy(ctx[i:i + self.lote]),
                                               prediction_length=4, quantile_levels=[0.5])
-                out[i:i + self.lote] = q[..., 0].sum(dim=1).clamp(min=0).numpy()
+                out[i:i + self.lote] = q[..., 0].sum(dim=1).clamp(min=0).float().cpu().numpy()
         return out
+
+
+def cortes_chronos(cortes, n: int | None = None, semilla: int = 42):
+    """Las MISMAS filas al azar por pliegue para Chronos y para su comparacion justa."""
+    from src.config import CHRONOS_FILAS
+
+    n = CHRONOS_FILAS if n is None else n
+    rng = np.random.default_rng(semilla)
+    return [(rng.choice(tr, min(n, len(tr)), replace=False), rng.choice(va, min(n, len(va)), replace=False))
+            for tr, va in cortes]
 
 
 # ------------------------------------------------------------------- LLM

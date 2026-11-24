@@ -1,0 +1,237 @@
+<title>PSet 3 en una página</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: cabecera + flujo; una sección por fase (tabla de datos + tabla de decisiones); barras CSS como gráfico dentro de las tablas */
+:root {
+  --bg: #fbfcfd; --fg: #17212b; --muted: #5a6876; --line: #d5dde5;
+  --accent: #0b6e4f; --accent-soft: #e3f1ec; --bar: #0b6e4f; --bar-base: #9aa8b5; --bar-bad: #b5543c; --chip: #eef2f6;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --f-mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12181e; --fg: #e4eaf0; --muted: #9aa8b5; --line: #2c3742; --accent: #4cc39a; --accent-soft: #173229;
+  --bar: #4cc39a; --bar-base: #6b7a88; --bar-bad: #e07a5f; --chip: #1c252e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12181e; --fg: #e4eaf0; --muted: #9aa8b5; --line: #2c3742; --accent: #4cc39a; --accent-soft: #173229;
+  --bar: #4cc39a; --bar-base: #6b7a88; --bar-bad: #e07a5f; --chip: #1c252e; color-scheme: dark }
+@page { size: Letter; margin: 1cm 1.1cm; }
+body { background: var(--bg); color: var(--fg); font: 400 12.5px/1.42 var(--f-body); }
+.hoja { max-width: 1000px; margin: 0 auto; padding-block: 18px 28px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 18px; }
+h1 { font: 700 24px/1.1 var(--f-display); margin: 0; text-wrap: balance; }
+h2 { font: 700 15px/1.2 var(--f-display); margin: 0; display: flex; gap: 8px; align-items: baseline; text-wrap: balance; }
+h2 .nb { font: 500 11px var(--f-mono); color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 5px; }
+h3 { font: 600 11px var(--f-display); text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 4px; }
+p { margin: 0; }
+.sub { color: var(--muted); font-size: 12px; }
+.fase { display: grid; gap: 8px; break-inside: avoid; }
+.dos { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+.dos > div { min-width: 0; }
+.flujo { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font: 500 11.5px var(--f-mono); }
+.flujo span { background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
+.flujo i { color: var(--muted); font-style: normal; }
+.tabla { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 11.6px; }
+th, td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+th { font: 600 10.5px var(--f-display); text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.gana td { background: var(--accent-soft); font-weight: 600; }
+.dec td:first-child { width: 42%; font-weight: 600; }
+.barra { display: flex; align-items: center; gap: 6px; min-width: 150px; font-variant-numeric: tabular-nums; }
+.barra b { display: block; height: 9px; border-radius: 2px; background: var(--bar); }
+.barra b.base { background: var(--bar-base); }
+.barra b.mal { background: var(--bar-bad); }
+.cajas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.caja { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.caja ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.ej { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; margin-top: 6px; }
+.ej span:nth-child(odd) { font-family: var(--f-mono); color: var(--muted); white-space: nowrap; }
+@media (max-width: 680px) { .dos, .cajas { grid-template-columns: 1fr; } }
+</style>
+
+<main class="hoja">
+  <header style="display:grid; gap:6px">
+    <h1>PSet 3 · Ecobici CDMX: el flujo completo, fase por fase</h1>
+    <p class="sub">Parra, Changotasig, Aguiar, López, Martínez · 21–23 nov 2026 · github.com/Dmt-155lbs/PSet3-Ecobici-MLflow</p>
+    <p><b>Objetivo:</b> predecir cuántas bicis van a <b>salir</b> de cada una de las 682 estaciones en la <b>próxima hora</b>, cada 15 min. Sumado a las bicis que hay ahora, dice qué estación se va a vaciar y adónde mandar un camión (idea C del PSet 1).</p>
+    <div class="flujo"><span>Snowflake: OBT del PSet 2 (27,9 M filas)</span><i>→</i><span>01 EDA</span><i>→</i><span>02 features</span><i>→</i><span>corte train / test</span><i>→</i><span>03 líneas base + candidatos</span><i>→</i><span>04 tuning</span><i>→</i><span>05 selección + registro</span></div>
+  </header>
+
+  <section class="cajas">
+    <div class="caja">
+      <h3>¿Qué es el costo 3:1? (la métrica de negocio)</h3>
+      <p>Equivocarse por abajo es peor que por arriba. Si salen más bicis de las previstas, la estación se vacía sin aviso y el usuario se queda sin bici. Si salen menos, solo se manda un camión de más. Por eso <b>cada bici que faltó cuenta 3 y cada bici de más cuenta 1</b>.</p>
+      <div class="ej">
+        <span>predije 2, salieron 5</span><span>faltaron 3 bicis × 3 = <b>costo 9</b></span>
+        <span>predije 5, salieron 2</span><span>sobraron 3 bicis × 1 = <b>costo 3</b></span>
+      </div>
+      <p class="sub" style="margin-top:6px">Se promedia en todas las estaciones y horas: menor es mejor. Para comparar se usa también el MAE (error promedio en bicis, sin castigo extra) y el <b>recall@10</b>: de las estaciones que de verdad entran en riesgo, ¿cuántas quedan entre las 10 que el camión visitaría esa hora?</p>
+    </div>
+    <div class="caja">
+      <h3>¿Por qué no se entrenó con todas las filas?</h3>
+      <ul>
+        <li>Probar modelos es entrenar muchas veces: unos <b>300 entrenamientos</b> (7 modelos y 90 configuraciones de tuning, cada uno en 3 pliegues).</li>
+        <li>Con las 25,8 M filas del train, cada uno tarda ~25 veces más: solo el tuning del MLP pasaría de 2 h a <b>más de 2 días</b> en la laptop.</li>
+        <li>Por eso, para <b>probar</b> se usó el <b>4 % de las filas de cada día</b> (1 M filas). Cada día del año sigue representado: feriados, horas y estaciones.</li>
+        <li>Sacar filas sueltas no rompe nada: cada fila ya trae calculado su pasado (salidas de la última hora, de ayer, de la semana pasada).</li>
+        <li>El <b>modelo ganador</b> se reentrenó con el <b>20 %</b> (5,2 M filas). El <b>test</b> (octubre) se usó <b>completo</b>.</li>
+        <li>La RAM solo pesaba en el Random Forest: con el 4 % ya ocupaba 4,3 GB.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="fase">
+    <h2><span class="nb">01</span> EDA: qué tienen los datos</h2>
+    <div class="dos">
+      <div class="tabla"><table>
+        <thead><tr><th>Hallazgo</th><th>Dato</th></tr></thead>
+        <tbody>
+          <tr><td>Muchas horas sin salidas</td><td class="n">35,8 % ceros · mediana 2 · media 3,1 · máx 295</td></tr>
+          <tr><td>Picos reales, no errores</td><td class="n">4 % sobre 12,5 bicis/h; casi todos de mañana y tarde</td></tr>
+          <tr><td>Pocas estaciones concentran</td><td class="n">10 % de estaciones = 23,9 % de las salidas</td></tr>
+          <tr><td>El historial predice mucho</td><td class="n">correlación 0,82 con el promedio de la estación a esa hora</td></tr>
+          <tr><td>Estaciones vacías ocultan demanda</td><td class="n">42,8 % de franjas vacías en algún momento</td></tr>
+          <tr><td>Inventario (GBFS) cruza con viajes</td><td class="n">solo 6 días (26–31 oct) · VM 95,7 % vs laptop 38 %</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tabla"><table class="dec">
+        <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+        <tbody>
+          <tr><td>Cuenta nueva de Snowflake; PSet 2 re-corrido con 14 meses</td><td>La prueba gratis venció. Pipeline sin cambios.</td></tr>
+          <tr><td>Inventario de la VM; la laptop solo para comparar</td><td>La VM capturó casi todo; coinciden 94,5 %.</td></tr>
+          <tr><td>No se borran los picos</td><td>Son justo la demanda que hay que anticipar.</td></tr>
+          <tr><td>Métrica técnica: MAE</td><td>Aguanta mejor los picos que el RMSE.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="fase">
+    <h2><span class="nb">02</span> Features: qué ve el modelo (25 columnas)</h2>
+    <div class="dos">
+      <div class="tabla"><table>
+        <thead><tr><th>Feature nueva</th><th>Qué es</th><th>Error si se quita (MAE)</th></tr></thead>
+        <tbody>
+          <tr><td>Con todas</td><td>—</td><td><div class="barra"><b style="width:60px"></b>1,491</div></td></tr>
+          <tr><td>Promedio histórico</td><td>salidas típicas de esa estación, día y hora</td><td><div class="barra"><b class="mal" style="width:94px"></b>1,527 ▲</div></td></tr>
+          <tr><td>Hora circular (sin/cos)</td><td>las 23:45 quedan junto a las 00:00</td><td><div class="barra"><b class="mal" style="width:68px"></b>1,499 ▲</div></td></tr>
+          <tr><td>Salidas últimos 75 min</td><td>ventana reciente más larga</td><td><div class="barra"><b class="base" style="width:61px"></b>1,492 · no aporta</div></td></tr>
+        </tbody>
+      </table><p class="sub">Barras: diferencias de MAE a escala. Sin ninguna feature nueva: 1,541.</p></div>
+      <div class="tabla"><table class="dec">
+        <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+        <tbody>
+          <tr><td>El promedio histórico se calcula dentro del Pipeline</td><td>Calculado con todos los datos, el modelo hace trampa: la validación sale 10–20 % mejor de lo real.</td></tr>
+          <tr><td>Inventario fuera de las features</td><td>Solo existe 6 días: se usa solo para medir.</td></tr>
+          <tr><td>Prueba de no-fuga</td><td>Se recalculó el pasado y el futuro de cada fila: coinciden.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="fase">
+    <h2><span class="nb">02</span> Corte de train y test</h2>
+    <div class="dos">
+      <div class="tabla"><table>
+        <thead><tr><th>Conjunto</th><th>Fechas</th><th>Filas</th></tr></thead>
+        <tbody>
+          <tr><td>Train</td><td>1 sep 2025 → 29 sep 2026</td><td class="n">25,8 M</td></tr>
+          <tr><td>Descartado</td><td>30 sep 2026</td><td class="n">su futuro ya es octubre</td></tr>
+          <tr><td><b>Test</b> (una sola vez, al final)</td><td>octubre 2026</td><td class="n">2,03 M</td></tr>
+          <tr><td>Muestra para probar modelos</td><td>4 % de cada día del train</td><td class="n">1,03 M</td></tr>
+          <tr><td>Pliegue 1 · valida con</td><td>10 dic 2025 → 17 mar 2026</td><td class="n">entrena con lo anterior</td></tr>
+          <tr><td>Pliegue 2 · valida con</td><td>18 mar → 23 jun 2026</td><td class="n">entrena con lo anterior</td></tr>
+          <tr><td>Pliegue 3 · valida con</td><td>24 jun → 29 sep 2026</td><td class="n">entrena con lo anterior</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tabla"><table class="dec">
+        <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+        <tbody>
+          <tr><td>Test = octubre</td><td>Único mes con viajes e inventario a la vez.</td></tr>
+          <tr><td>Validación en el tiempo, por días, 3 pliegues</td><td>Nunca se entrena con el futuro. Por días, para no partir una hora entre train y validación.</td></tr>
+          <tr><td>1 día de hueco entre train y validación</td><td>La última hora del train “mira” 60 min adelante.</td></tr>
+          <tr><td>3 pliegues y no 5</td><td>Cubren invierno, primavera y verano; 5 duplicaban el tiempo del MLP.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="fase">
+    <h2><span class="nb">03</span> Líneas base y candidatos (validación de 3 pliegues)</h2>
+    <div class="dos">
+      <div class="tabla"><table>
+        <thead><tr><th>Modelo</th><th>MAE</th><th>Costo 3:1</th><th>Entrena</th></tr></thead>
+        <tbody>
+          <tr><td>Predecir siempre 2 (base)</td><td class="n">2,776</td><td><div class="barra"><b class="base" style="width:150px"></b>6,62</div></td><td class="n">0 s</td></tr>
+          <tr><td>Promedio histórico (base de negocio)</td><td class="n">1,677</td><td><div class="barra"><b class="base" style="width:71px"></b>3,14</div></td><td class="n">0,4 s</td></tr>
+          <tr><td>Chronos-Bolt (sin entrenar)</td><td class="n">1,608</td><td><div class="barra"><b style="width:94px"></b>4,17</div></td><td class="n">0 s</td></tr>
+          <tr><td>Ridge</td><td class="n">1,570</td><td><div class="barra"><b style="width:68px"></b>2,99</div></td><td class="n">3 s</td></tr>
+          <tr><td>MLP</td><td class="n">1,516</td><td><div class="barra"><b style="width:65px"></b>2,89</div></td><td class="n">328 s</td></tr>
+          <tr><td>Random Forest</td><td class="n">1,510</td><td><div class="barra"><b style="width:64px"></b>2,85</div></td><td class="n">129 s</td></tr>
+          <tr class="gana"><td>LightGBM</td><td class="n">1,491</td><td><div class="barra"><b style="width:64px"></b>2,85</div></td><td class="n">5 s</td></tr>
+          <tr><td>LLM Gemini (60 filas)</td><td class="n">1,90</td><td class="n" colspan="2">promedio en esas filas 1,95 · 7 s por predicción</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tabla"><table class="dec">
+        <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+        <tbody>
+          <tr><td>Chronos como estado del arte; Gemini como LLM</td><td>Chronos predice series sin entrenar; el PDF pide probar un LLM.</td></tr>
+          <tr><td>Gemini 2.5 Flash → 3.5 Flash-Lite</td><td>El 2.5 ya no se activa en cuentas nuevas.</td></tr>
+          <tr><td>Random Forest sin guardar su archivo</td><td>Pesa 4,3 GB y MLflow lo subía a 0,8 MB/s; se colgó 6 h.</td></tr>
+          <tr><td>Notebooks que se reanudan</td><td>Tras dos cuelgues: lo terminado no se repite.</td></tr>
+          <tr><td>Pasan al tuning: LightGBM, RF y MLP</td><td>Los 3 de menor MAE entre los que tienen hiperparámetros.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="fase">
+    <h2><span class="nb">04</span> Tuning: 30 configuraciones por modelo</h2>
+    <div class="dos">
+      <div class="tabla"><table>
+        <thead><tr><th>Modelo</th><th>Costo por defecto → ajustado</th><th>¿Mejora real?</th><th>Tiempo</th></tr></thead>
+        <tbody>
+          <tr class="gana"><td>LightGBM</td><td><div class="barra"><b class="base" style="width:86px"></b>2,85</div><div class="barra"><b style="width:75px"></b>2,51</div></td><td>Sí: 0,34 &gt; 0,14</td><td class="n">13 min</td></tr>
+          <tr><td>MLP</td><td><div class="barra"><b class="base" style="width:87px"></b>2,89</div><div class="barra"><b style="width:84px"></b>2,81</div></td><td>No: 0,08 &lt; 0,12</td><td class="n">133 min</td></tr>
+          <tr><td>Random Forest</td><td><div class="barra"><b class="base" style="width:86px"></b>2,85</div><div class="barra"><b style="width:84px"></b>2,81</div></td><td>No: 0,04 &lt; 0,14</td><td class="n">23 min</td></tr>
+        </tbody>
+      </table><p class="sub">“¿Mejora real?” compara la mejora con cuánto varía el resultado entre pliegues.</p></div>
+      <div class="tabla"><table class="dec">
+        <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+        <tbody>
+          <tr><td>Optuna (búsqueda inteligente) en vez de rejilla</td><td>Aprende de cada prueba; con 30, una rejilla apenas prueba 2–3 valores.</td></tr>
+          <tr><td>Se busca el menor costo 3:1, no el menor MAE</td><td>El PDF permite cambiar de métrica justificando. El MAE premia el valor típico; el costo 3:1, predecir un poco más alto.</td></tr>
+          <tr><td>Mejora menor que la variación = no cuenta</td><td>Regla del PDF: puede ser suerte.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section class="fase">
+    <h2><span class="nb">05</span> Selección: prueba única en el test (octubre)</h2>
+    <div class="dos">
+      <div class="tabla"><table>
+        <thead><tr><th>Modelo</th><th>MAE</th><th>Costo 3:1</th><th>Bicis sin anticipar</th><th>recall@10</th></tr></thead>
+        <tbody>
+          <tr class="gana"><td>Champion: LightGBM</td><td class="n">1,715</td><td><div class="barra"><b style="width:53px"></b>2,45</div></td><td class="n">746 mil</td><td class="n">0,713</td></tr>
+          <tr><td>Challenger: MLP</td><td class="n">1,431</td><td><div class="barra"><b style="width:62px"></b>2,86</div></td><td class="n">1,45 M</td><td class="n">0,706</td></tr>
+          <tr><td>Promedio histórico</td><td class="n">1,570</td><td><div class="barra"><b class="base" style="width:68px"></b>3,15</div></td><td class="n">1,61 M</td><td class="n">0,703</td></tr>
+          <tr><td>Predecir siempre 2</td><td class="n">2,877</td><td><div class="barra"><b class="base" style="width:150px"></b>6,91</div></td><td class="n">4,09 M</td><td class="n">—</td></tr>
+          <tr><td>Solo inventario · al azar</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">0,621 · 0,280</td></tr>
+        </tbody>
+      </table><p class="sub">Frente al promedio histórico: −22 % de costo y −54 % de bicis sin anticipar. recall@10: empate, no empeora.</p></div>
+      <div class="tabla"><table class="dec">
+        <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+        <tbody>
+          <tr><td>Regla escrita antes de mirar el test</td><td>Gana el menor costo de validación si no pierde recall@10 frente al promedio histórico.</td></tr>
+          <tr><td>Champion LightGBM; challenger MLP</td><td>Diferencia 0,30, mayor que la variación entre pliegues. El MLP le gana al RF por 0,0001: empate.</td></tr>
+          <tr><td>Registro: <code>ecobici-modelo</code> v1 @champion, v2 @challenger</td><td>Cargado desde el registro, da exactamente las mismas métricas.</td></tr>
+          <tr><td>v2 con el 100 % de los datos en el H200</td><td>Hay tiempo hasta el domingo 29. La v2 es la entrega final, mejor o peor; la v1 queda como comparación.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+</main>

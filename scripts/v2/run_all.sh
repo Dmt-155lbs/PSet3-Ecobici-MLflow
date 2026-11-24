@@ -53,7 +53,11 @@ paso() {  # paso <nombre> <hilos> <comando...>
   return 1
 }
 
-nb() { (cd notebooks && jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "$1"); }
+# El contenedor trae /etc/ipython/ipython_config.py de Colab (kernel_class google.colab y la
+# extension google.colab como fatal); sin google.colab el kernel muere. Se anula por linea de comandos.
+KERNEL_ARGS='["--IPKernelApp.kernel_class=ipykernel.ipkernel.IPythonKernel","--InteractiveShellApp.reraise_ipython_extension_failures=False"]'
+nb() { (cd notebooks && jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 \
+          "--ExecutePreprocessor.extra_arguments=$KERNEL_ARGS" "$1"); }
 
 # commit por fase: solo notebooks ejecutados y docs (datos, MLflow y .env estan en .gitignore).
 # Sin push: lo hace Daniel. Si no hay cambios o git falla, no detiene la corrida.

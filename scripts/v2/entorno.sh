@@ -9,6 +9,7 @@ export HF_HOME=$PSET_RAIZ/cache/hf
 export TORCH_HOME=$PSET_RAIZ/cache/torch
 export MPLBACKEND=Agg
 export PYTHONIOENCODING=utf-8
+export PYTHONUNBUFFERED=1  # los print de los scripts llegan al log al momento (si no, solo al salir)
 export MICROMAMBA=${MICROMAMBA:-/home/dmartinez/mantaid/envs/bin/micromamba}
 
 # Configuracion de la v2 (ver src/config.py)

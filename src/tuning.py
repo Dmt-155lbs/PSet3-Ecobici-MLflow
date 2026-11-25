@@ -73,10 +73,16 @@ def tunear(familia: str, dev: pd.DataFrame, y: np.ndarray, cortes, meta: dict, d
     estudio = optuna.create_study(study_name=f"{familia}_{meta['datos_hash']}", storage=almacen,
                                   load_if_exists=True, direction="minimize",
                                   sampler=optuna.samplers.TPESampler(seed=SEMILLA))
+    # Al reanudar, la misma semilla repetiria las configuraciones aleatorias iniciales del TPE:
+    # la semilla se desplaza por el numero de trials ya registrados (sin reanudar queda igual a SEMILLA).
+    estudio.sampler = optuna.samplers.TPESampler(seed=SEMILLA + len(estudio.trials))
     hechas = [t for t in estudio.trials if t.state == optuna.trial.TrialState.COMPLETE]
-    faltan = 0 if solo_leer else n_configs - len(hechas)
+    # se cuentan configuraciones DISTINTAS: una repetida no cuenta para las n_configs
+    distintas = {tuple(sorted(t.params.items())) for t in hechas}
+    faltan = 0 if solo_leer else n_configs - len(distintas)
     if hechas:
-        print(f"[reanudado] {familia}: {len(hechas)} configuraciones ya evaluadas, faltan {max(faltan, 0)}")
+        print(f"[reanudado] {familia}: {len(distintas)} configuraciones distintas ya evaluadas "
+              f"({len(hechas) - len(distintas)} repetidas), faltan {max(faltan, 0)}")
     if previo is not None:
         contexto = mlflow.start_run(run_id=previo.info.run_id)
     else:

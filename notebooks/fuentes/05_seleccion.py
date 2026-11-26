@@ -34,14 +34,28 @@ cliente = MlflowClient()
 # %% [md]
 # ## 1. Ganador y segundo según la CV
 
+# %% [md]
+# **Regla de despliegue (fijada antes del test):** solo compiten modelos registrables (<= 400 MB).
+# Un bosque de ~20 GB tardaría ~7 h en servirse por el proxy de MLflow y no es operable para el
+# rebalanceo; se reporta con su CV pero no va al registry.
+
 # %%
+from src.tracking import LIMITE_MODELO_MB
 padres = mlflow.search_runs([exp_id], filter_string="tags.fase = 'tuning' and tags.rol = 'padre'")
 padres = padres.sort_values("metrics.cv_costo_asimetrico_media")
 cols = ["tags.modelo", "metrics.cv_costo_asimetrico_media", "metrics.cv_costo_asimetrico_std",
         "metrics.cv_mae_media", "metrics.cv_mae_std", "metrics.train_mae", "metrics.brecha_mae",
         "metrics.seg_entrenamiento", "metrics.seg_inferencia_por_1000", "run_id"]
 display(padres[cols].round(4))
-g, s = padres.iloc[0], padres.iloc[1]
+omitido = (padres.get("tags.modelo_serializado", pd.Series("", index=padres.index))
+           .fillna("").astype(str).str.startswith("omitido")
+           | (padres.get("metrics.tamano_modelo_mb", pd.Series(0.0, index=padres.index))
+              .fillna(0) > LIMITE_MODELO_MB))
+for _, r in padres[omitido].iterrows():
+    print(f"descartado por tamaño: {r['tags.modelo']} ({r['metrics.tamano_modelo_mb']:.0f} MB, "
+          f"costo CV {r['metrics.cv_costo_asimetrico_media']:.4f})")
+registrables = padres[~omitido]
+g, s = registrables.iloc[0], registrables.iloc[1]
 dif = s["metrics.cv_costo_asimetrico_media"] - g["metrics.cv_costo_asimetrico_media"]
 std_max = max(g["metrics.cv_costo_asimetrico_std"], s["metrics.cv_costo_asimetrico_std"])
 print(f"Ganador: {g['tags.modelo']} | segundo: {s['tags.modelo']}")

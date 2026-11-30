@@ -109,7 +109,7 @@ def consulta(sql: str) -> pd.DataFrame:
 
 
 def _compactar(df: pd.DataFrame) -> pd.DataFrame:
-    """float32 / int16 / category: la OBT completa cabe en ~3 GB de RAM."""
+    """float32 / int16 / category: la OBT completa cabe en ~4 GB de RAM."""
     for c in df.columns:
         s = df[c]
         if c == "fecha":

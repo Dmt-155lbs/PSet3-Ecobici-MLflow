@@ -15,18 +15,20 @@ OBT (Snowflake, PSet #2) → EDA → Features → Pipeline → Líneas base → 
 | Validación | CV temporal (TimeSeriesSplit por día), 3 pliegues, 1 día de hueco; test = octubre 2026 |
 | Métrica técnica | MAE |
 | Métrica de negocio | Costo asimétrico 3:1 (subestimar cuesta el triple) + recall@10 de estados críticos con inventario GBFS |
-| Tracking | MLflow 3.11, experimento `ecobici-rebalanceo` (116 corridas). v2: backend SQLite servido en Docker (puerto 5001) |
+| Tracking | MLflow 3.11, experimento `ecobici-rebalanceo` (116 corridas; 108 en `docs/corridas.csv`). v2: backend SQLite servido en Docker (puerto 5001) |
 | Registro | `ecobici-modelo`, alias `champion` y `challenger` |
 
-> **Esta es la rama `v2`, la entrega final:** el mismo código y los mismos notebooks que la v1
+> **Versión 2, la entrega final:** el mismo código y los mismos notebooks que la v1
 > (tag [`v1`](https://github.com/Dmt-155lbs/PSet3-Ecobici-MLflow/tree/v1), laptop, muestras del 4 % y 20 %
 > de las filas), corridos con el **100 % del train** (25,8 M filas) en un servidor de la universidad.
 > La regla se fijó antes de correr: la v2 se entrega salga mejor o peor en el test; la v1 queda solo
 > como comparación. Resultado en test (oct-2026): champion LightGBM cuantil 0,75, costo 3:1 **2,419**
 > (v1: 2,450), MAE 1,703; challenger MLP. Detalle en el memo y en [`scripts/v2/README.md`](scripts/v2/README.md).
 
-Memo técnico: [`docs/PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf`](docs/) ·
+Memo técnico: [`docs/PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf`](docs/PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf) ·
 todas las corridas: [`docs/corridas.csv`](docs/corridas.csv)
+(108 corridas completas: se quitan 6 interrumpidas por reinicios del servidor y 2 configuraciones
+repetidas, con [`scripts/v2/depurar_corridas.py`](scripts/v2/depurar_corridas.py); el notebook 05 muestra el export completo de 116)
 
 ---
 
@@ -65,7 +67,9 @@ docker compose up -d --build mlflow-v2
 
 Abre http://localhost:5001: experimento `ecobici-rebalanceo` con las 116 corridas y `ecobici-modelo`
 con `@champion` (versión 1) y `@challenger` (versión 2). Para reproducir desde ahí:
-`MLFLOW_TRACKING_URI=http://localhost:5001`.
+`MLFLOW_TRACKING_URI=http://localhost:5001`. Los enlaces `http://127.0.0.1:5000/...` que aparecen en las
+salidas de los notebooks de la v2 son los del servidor donde corrieron: en la laptop, la misma corrida
+se abre cambiando el puerto a 5001.
 
 Si el puerto 5000 está ocupado: `PUERTO_MLFLOW=5001` en `.env` y
 `MLFLOW_TRACKING_URI=http://localhost:5001`.
@@ -126,7 +130,7 @@ jupyter nbconvert --to notebook --execute --inplace 01_eda.ipynb   # y así con 
 
 ```
 pset_3/
-├── docker-compose.yml          MLflow + Postgres (backend) + volumen de artefactos
+├── docker-compose.yml          v1: MLflow + Postgres (puerto 5000) · v2: mlflow-v2 con SQLite (puerto 5001)
 ├── mlflow/Dockerfile           Servidor MLflow con driver de Postgres
 ├── .env.example
 ├── requirements.txt
@@ -134,6 +138,7 @@ pset_3/
 ├── src/
 │   ├── datos.py                OBT -> DataFrame, hash, división, muestra, CV temporal
 │   ├── pipeline.py             Features, Pipeline + ColumnTransformer, modelos, métricas
+│   │                           (`python src/pipeline.py`: divide por fecha y ajusta la preparación con el train)
 │   ├── tracking.py             Evaluación con CV y registro estándar en MLflow
 │   └── fundacionales.py        Chronos-Bolt (zero-shot) y LLM por prompting
 ├── src/config.py               Tamaño de la corrida por variables de entorno (v1 / v2)
@@ -141,7 +146,7 @@ pset_3/
 ├── scripts/cargar_gbfs_historico.py
 ├── scripts/v2_*.py, scripts/v2/  Orquestación de la v2 en el servidor (ver su README)
 └── docs/
-    ├── corridas.csv            Export de mlflow.search_runs
+    ├── corridas.csv            Export de mlflow.search_runs (solo corridas completas)
     ├── img/                    Gráficos del memo
     └── PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf
 ```

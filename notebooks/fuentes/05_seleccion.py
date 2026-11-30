@@ -283,7 +283,10 @@ assert np.isclose(costo_rep, registrada["test_costo_asimetrico"], rtol=1e-6)
 print("OK: la metrica registrada se reproduce exactamente desde el Model Registry")
 
 # %% [md]
-# ## 8. Exportar todas las corridas a `docs/corridas.csv`
+# ## 8. Exportar las corridas a `docs/corridas.csv`
+#
+# En la v2 el archivo entregado lo depura `scripts/v2/depurar_corridas.py` (misma exportación): 108 de las 116,
+# sin las 6 configuraciones interrumpidas (`KILLED`) ni las 2 repetidas del MLP.
 
 # %%
 corridas = mlflow.search_runs([exp_id], max_results=5000)

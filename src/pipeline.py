@@ -7,14 +7,22 @@ ajusta SOLO con el train de cada pliegue.
 
     crear_pipeline(familia, **params)  -> Pipeline listo para fit/predict
 
+Desde una terminal: `python src/pipeline.py` lee la OBT (cache data/obt.parquet o Snowflake),
+la divide por fecha y ajusta la preparacion solo con el train (sin modelo), como prueba.
+
 Momento de prediccion: AL CIERRE de la franja t. Se predicen las salidas de
 la estacion en las 4 franjas siguientes (60 min).
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
+if __package__ in (None, ""):  # `python src/pipeline.py` desde una terminal nueva
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import HILOS
 from sklearn.base import BaseEstimator, RegressorMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
@@ -336,3 +344,20 @@ def recall_at_k(df: pd.DataFrame, score: str, k: int = 10, cada: int = 4) -> pd.
                       "aciertos": int(top["y_critica_prox_60m"].sum()),
                       "posibles": min(k, pos)})
     return pd.DataFrame(filas)
+
+
+if __name__ == "__main__":
+    # Prueba de la preparacion: division por fecha + Pipeline ajustado solo con el train.
+    from src.datos import cargar_obt, separar_train_test
+
+    train, test = separar_train_test(cargar_obt())
+    print(f"train {len(train):,} filas ({train['fecha'].min():%Y-%m-%d} .. {train['fecha'].max():%Y-%m-%d}) | "
+          f"test {len(test):,} filas ({test['fecha'].min():%Y-%m-%d} .. {test['fecha'].max():%Y-%m-%d})")
+    tr = train.sample(200_000, random_state=42)
+    te = test.sample(50_000, random_state=42)
+    prep = Pipeline(crear_pipeline("lightgbm").steps[:-1])   # todo menos el modelo
+    Xtr = prep.fit_transform(tr[columnas_entrada()], tr["y_salidas_prox_60m"])
+    Xte = prep.transform(te[columnas_entrada()])
+    print(f"preparacion ajustada con {len(tr):,} filas del train -> {Xtr.shape[1]} columnas")
+    print(f"test transformado: {Xte.shape} | sin faltantes: {not np.isnan(np.asarray(Xte, dtype=float)).any()}")
+    print("features:", list(prep.named_steps["prep"].get_feature_names_out()))

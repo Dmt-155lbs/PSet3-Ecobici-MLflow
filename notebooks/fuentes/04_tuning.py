@@ -89,7 +89,7 @@ print(inspect.getsource(espacio))  # el espacio vive en src/tuning.py (lo compar
 #
 # **Reanudable:** cada estudio de Optuna se guarda en `data/optuna_<modelo>.db` (SQLite) y la corrida
 # padre se reutiliza si ya existe. Si el notebook se cae, al volver a correrlo solo se evalúan las
-# configuraciones que faltan; una configuración que falla queda como corrida hija `FAILED` y no
+# configuraciones que faltan; una configuración que falla queda como corrida hija `FAILED` (en la v2, ninguna; las 6 cortadas por reinicios del servidor quedaron `KILLED`) y no
 # detiene la búsqueda.
 
 # %%

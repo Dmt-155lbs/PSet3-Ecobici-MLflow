@@ -3,6 +3,7 @@
 #   docker compose up -d --build     levanta MLflow en http://localhost:5000
 #   docker compose down              apagar (conserva corridas y modelos)
 #   docker compose down -v           apagar y BORRAR todo el historial
+#   docker compose up -d mlflow-v2   MLflow de la v2 (SQLite) en http://localhost:5001 (ver abajo)
 #
 # Dos almacenes separados, como pide el enunciado:
 #   backend store  -> Postgres: parametros, metricas, tags, registro de modelos

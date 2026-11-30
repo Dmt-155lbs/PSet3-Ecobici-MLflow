@@ -63,7 +63,7 @@ for nombre, familia, params in [("baseline_dummy_mediana", "dummy", {"strategy":
 # %% [md]
 # ## 2. Candidatos con hiperparámetros por defecto
 # Única excepción a "por defecto": la semilla (`random_state=42`) y `n_jobs=-1` (no cambia el
-# modelo, solo usa los 12 hilos).
+# modelo, solo usa los hilos asignados con `PSET_HILOS`).
 
 # %%
 for familia in ["ridge", "lightgbm", "mlp", "random_forest"]:

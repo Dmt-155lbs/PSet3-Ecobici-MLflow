@@ -39,12 +39,14 @@ print("Dia purgado entre ambos (su objetivo mira al 1-oct):",
 assert train["fecha"].max() < test["fecha"].min()
 
 # %% [md]
-# ## 2. Muestra de desarrollo y esquema de validación
+# ## 2. Datos de desarrollo y esquema de validación
 #
-# Entrenar 5 familias + 90 configuraciones de tuning sobre 25,8 M de filas no cabe en el
-# tiempo ni en la máquina. Se usa el **4 % de las filas de cada día** del train:
-# todos los días, meses, feriados, estaciones y horas siguen representados, y como los
-# rezagos ya vienen calculados en la OBT, cada fila es autosuficiente.
+# La fracción de filas de cada día del train que se usa para candidatos y tuning la fija
+# `PSET_FRAC_DEV` (`src/config.py`). **v2 (esta corrida): 100 %**, las 25,8 M filas, en un servidor
+# de la universidad. La v1 usó el 4 % de cada día porque 5 familias + 90 configuraciones de
+# tuning sobre 25,8 M de filas no cabían en el tiempo de una laptop; al muestrear por día, todos
+# los días, meses, feriados, estaciones y horas siguen representados, y como los rezagos ya
+# vienen calculados en la OBT, cada fila es autosuficiente.
 #
 # **CV temporal (TimeSeriesSplit) sobre días, 3 pliegues, 1 día de hueco.** Los datos son una
 # serie de tiempo: un split aleatorio pondría en train franjas *posteriores* a las de validación
@@ -89,7 +91,7 @@ pipe = P.crear_pipeline("lightgbm")
 pipe
 
 # %% [md]
-# ### Evidencia de que aportan: ablación con LightGBM (CV temporal, misma muestra)
+# ### Evidencia de que aportan: ablación con LightGBM (CV temporal, mismos datos de desarrollo)
 
 # %%
 def pipeline_sin(quitar: list[str]) -> Pipeline:

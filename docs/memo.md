@@ -37,6 +37,8 @@ Excluidas: inventario GBFS (solo 6 días), `y_*` (futuro) y columnas censuradas.
 
 **Métricas.** Técnica: MAE. **De negocio: costo asimétrico 3:1** = media de 3·(y−ŷ)⁺ + 1·(ŷ−y)⁺. Una salida no anticipada es una estación que se vacía sin aviso (usuario sin bici); sobreestimar solo cuesta un viaje de camión de más. El peso 3:1 se fijó antes de ver resultados, con sensibilidad 2:1 y 5:1. Validación operativa: **recall@10**, la fracción de estados críticos de la hora siguiente que el modelo pone entre las 10 estaciones más urgentes de cada hora, en los días con GBFS, con IC 95 % por bootstrap de días. **Cambio de métrica justificado (sección 3 del enunciado):** el MAE premia la mediana, mientras que el costo 3:1 lo minimiza el **cuantil 0,75** (=3/(3+1)). Por eso el **tuning optimiza el costo de CV** y el MAE se sigue registrando.
 
+**Por qué no una CV al azar.** No es una omisión: en este problema una partición aleatoria de filas no mide nada útil. Pondría en entrenamiento franjas *posteriores* a las de validación de la misma estación y del mismo día, y como los rezagos de una fila (salidas de la última hora) son parte del objetivo de otra (salidas de la próxima hora), el modelo vería las respuestas: el error saldría optimista y premiaría memorizar. En producción el modelo siempre predice el futuro, así que solo el esquema temporal responde la pregunta del negocio. La magnitud de ese tipo de fuga sí se mide: usar información de validación al construir el perfil hace la CV entre 3,7 % y 5,5 % más optimista (sección 2).
+
 **¿Cuántos datos hacen falta? Curva de aprendizaje** (LightGBM por defecto, misma CV): con 1 % de las filas CV MAE 1,663; 4 % 1,491; 20 % 1,439; 50 % 1,427; 100 % 1,424 (costo 3,24 → 2,85 → 2,74 → 2,72 → 2,71). La ganancia se aplana desde el 20 %: pasar del 4 % (v1) al 100 % mejora el MAE en 4,5 %.
 
 ![](img/curva_aprendizaje.png){width=78%}
@@ -78,6 +80,17 @@ Top 3 por CV MAE: LightGBM, MLP y Random Forest. Se usa TPE porque con 30 prueba
 | MLP | 2,716 ± 0,121 | 2,680 ± 0,144 | 0,037 | No (no cuenta) | 1,407 | 65 h |
 
 El mejor LightGBM usa la **pérdida cuantil 0,75** (lr 0,129; 969 árboles; 252 hojas; `min_child_samples` 222; `colsample` 0,66): sube el MAE (predice por encima de la mediana) y baja el costo un 12 %, justo lo que anticipa la teoría, y ahora sí supera al perfil ajustado al costo (2,637). En MLP y RF el tuning no mejora más que el ruido entre pliegues, y así se reporta.
+
+**Efecto de la regularización** (de las 30 corridas del tuning del RF, sin reentrenar nada): la brecha train–CV sube con la profundidad (Spearman 0,65) y baja con el tamaño mínimo de hoja (−0,58).
+
+| Random Forest | Brecha MAE (train–CV) | CV MAE |
+|---|---|---|
+| Por defecto: sin límite de profundidad, hojas de 1 muestra | 0,89 | 1,439 |
+| Hojas ≤ 2 y profundidad ≥ 27 (8 configuraciones) | 0,28 (0,19–0,36) | 1,413 |
+| Hojas ≥ 35 (4 configuraciones) | 0,07 (0,06–0,09) | 1,414 |
+| Profundidad ≤ 12 (3 configuraciones) | 0,07 (0,06–0,07) | 1,438 |
+
+Limitar la profundidad o exigir hojas más grandes casi elimina la memorización sin empeorar la CV; el ajustado (profundidad 28, 14 % de filas por árbol) queda en 0,17.
 
 ![](img/tuning_historia.png){width=100%}
 

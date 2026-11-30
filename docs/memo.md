@@ -1,8 +1,10 @@
 # PSet #3 — Experimentación y selección del modelo: Ecobici CDMX
 
-<p class="sub">Parra · Changotasig · Aguiar · López · Martínez — Fundamentos de Ciencia de Datos, USFQ — 22 de noviembre de 2026 · Repositorio: [github.com/Dmt-155lbs/PSet3-Ecobici-MLflow](https://github.com/Dmt-155lbs/PSet3-Ecobici-MLflow)</p>
+<p class="sub">Parra · Changotasig · Aguiar · López · Martínez — Fundamentos de Ciencia de Datos, USFQ — 29 de noviembre de 2026 · Repositorio: <a href="https://github.com/Dmt-155lbs/PSet3-Ecobici-MLflow/tree/v2">github.com/Dmt-155lbs/PSet3-Ecobici-MLflow</a> (rama <code>v2</code>)</p>
 
 **Problema.** Predecir las **salidas de bicicletas de cada estación en los próximos 60 minutos** (`y_salidas_prox_60m`, regresión) al cierre de cada franja de 15 min, para las 682 estaciones. Es la pieza central del rebalanceo predictivo del PSet #1: inventario proyectado = bicis en vivo (GBFS) + llegadas − salidas predichas; si cae bajo 10 % o sube sobre 90 % de la capacidad, la estación se marca para un camión. Datos: la OBT del PSet #2 (`ECOBICI.OBT.OBT_ESTACION_VENTANA`, 27,9 M filas, sep-2025 → oct-2026, 21,9 M viajes), reconstruida en una cuenta nueva de Snowflake con el mismo pipeline (dbt 70 PASS / 1 WARN, 4 validaciones de Spark OK).
+
+**Versión.** Este documento reporta la **v2**: el mismo código y los mismos notebooks que una primera corrida en laptop (v1, tag `v1`, con muestras del 4 % y 20 % de las filas), ahora con el **100 % del train** en un servidor de la universidad. Antes de correrla se fijó que la v2 sería la entrega **saliera mejor o peor** en el test; la v1 aparece solo como comparación (sección 8).
 
 ## 1. EDA
 
@@ -19,82 +21,89 @@
 
 ## 2. Features
 
-25 entradas en un `ColumnTransformer` (14 numéricas, 5 binarias, 2 categóricas one-hot, 4 derivadas). Todas existen al cierre de la franja *t*: los rezagos de la OBT usan `rowsBetween(-k,-1)` y el target suma *t+1…t+4*. Derivadas y su aporte en una ablación con LightGBM (CV MAE, completo = 1,4908 ± 0,030):
+25 entradas en un `ColumnTransformer` (14 numéricas, 5 binarias, 2 categóricas one-hot, 4 derivadas). Todas existen al cierre de la franja *t*: los rezagos de la OBT usan `rowsBetween(-k,-1)` y el target suma *t+1…t+4*. Derivadas y su aporte en una ablación con LightGBM sobre los 25,8 M de filas (CV MAE, completo = 1,4239 ± 0,016):
 
 | Feature derivada | Por qué | Sin ella |
 |---|---|---|
-| `perfil_estacional` | media suavizada estación×día×hora (respaldo jerárquico), **ajustada dentro del Pipeline solo con el train del pliegue** | 1,5274 (+0,037) |
-| `franja_sin`, `franja_cos` | la hora es circular (23:45 está junto a 00:00) | 1,4993 (+0,009) |
-| `salidas_recientes_75m` | ventana de 75 min | 1,4915 (+0,001, **no aporta**; se reporta igual) |
+| `perfil_estacional` | media suavizada estación×día×hora (respaldo jerárquico), **ajustada dentro del Pipeline solo con el train del pliegue** | 1,5186 (+0,095) |
+| `franja_sin`, `franja_cos` | la hora es circular (23:45 está junto a 00:00) | 1,4324 (+0,009) |
+| `salidas_recientes_75m` | ventana de 75 min | 1,4233 (−0,001, **no aporta**; se reporta igual) |
 
-Excluidas: inventario GBFS (solo 6 días), `y_*` (futuro) y columnas censuradas. **Prueba de no-fuga** (notebook 02): se recalculan desde la serie cruda de viajes `salidas_ultima_hora` = Σ(t−4…t−1), `salidas_lag_15m` = t−1 y el target = Σ(t+1…t+4), y coinciden con la OBT (las tres pruebas dan `True`); los pliegues no comparten días y dejan el hueco de 1 día. Calcular el perfil con todo el dataset hace la CV entre 10 % y 20 % más optimista por pliegue: ese es el tamaño de la fuga que el Pipeline evita.
+Excluidas: inventario GBFS (solo 6 días), `y_*` (futuro) y columnas censuradas. **Prueba de no-fuga** (notebook 02): se recalculan desde la serie cruda de viajes `salidas_ultima_hora` = Σ(t−4…t−1), `salidas_lag_15m` = t−1 y el target = Σ(t+1…t+4), y coinciden con la OBT (las tres pruebas dan `True`); los pliegues no comparten días y dejan el hueco de 1 día. Calcular el perfil con todo el dataset hace la CV entre 3,7 % y 5,5 % más optimista por pliegue (en la v1, con 4 % de las filas, era 10–20 %): ese es el tamaño de la fuga que el Pipeline evita.
 
 ## 3. Preparación y validación
 
-**Una sola división:** train 2025-09-01 → 2026-09-29 (25,8 M filas); el 30-sep se purga porque su target suma viajes del 1-oct; **test = octubre 2026** (2,03 M filas), el único mes con viajes e inventario GBFS a la vez, usado **una vez** en el notebook 05. **Muestra de desarrollo:** 4 % de las filas de cada día (1,03 M, 394 días) para candidatos y tuning; se muestrea por día porque los rezagos ya vienen calculados, así que cada fila es autosuficiente. **CV:** `TimeSeriesSplit` sobre **días** (no filas, para no partir una franja entre train y validación), 3 pliegues con 1 día de hueco: validación dic–mar, mar–jun y jun–sep. Tres pliegues porque los tres cubren estaciones del año distintas (la desviación entre pliegues mide estacionalidad) y porque 5 pliegues duplicarían el tiempo del tuning del MLP (133 min).
+**Una sola división:** train 2025-09-01 → 2026-09-29 (25,8 M filas); el 30-sep se purga porque su target suma viajes del 1-oct; **test = octubre 2026** (2,03 M filas), el único mes con viajes e inventario GBFS a la vez, usado **una vez** en el notebook 05. **Datos de desarrollo:** el **100 %** del train (394 días, hash `7711a0bef7a1cc37`) para candidatos, tuning y modelo final. **CV:** `TimeSeriesSplit` sobre **días** (no filas, para no partir una franja entre train y validación), 3 pliegues con 1 día de hueco: validación dic–mar, mar–jun y jun–sep (6,4 M filas cada uno). Tres pliegues porque cubren estaciones del año distintas (la desviación entre pliegues mide estacionalidad) y porque cada pliegue extra suma ~22 h al tuning del MLP.
 
-**Métricas.** Técnica: MAE. **De negocio: costo asimétrico 3:1** = media de 3·(y−ŷ)⁺ + 1·(ŷ−y)⁺. Una salida no anticipada es una estación que se vacía sin aviso (usuario sin bici); sobreestimar solo cuesta un viaje de camión de más. El peso 3:1 se fijó antes de ver resultados, con sensibilidad 2:1 y 5:1. Validación operativa: **recall@10**, la fracción de estados críticos de la hora siguiente que el modelo pone entre las 10 estaciones más urgentes de cada hora (un camión por estación), en los días con GBFS, con IC 95 % por bootstrap de días. **Cambio de métrica justificado (sección 3 del enunciado):** en los candidatos se vio que el MAE premia la mediana, mientras que el costo 3:1 lo minimiza el **cuantil 0,75** (=3/(3+1)). Por eso el **tuning optimiza el costo de CV** y el MAE se sigue registrando.
+**Métricas.** Técnica: MAE. **De negocio: costo asimétrico 3:1** = media de 3·(y−ŷ)⁺ + 1·(ŷ−y)⁺. Una salida no anticipada es una estación que se vacía sin aviso (usuario sin bici); sobreestimar solo cuesta un viaje de camión de más. El peso 3:1 se fijó antes de ver resultados, con sensibilidad 2:1 y 5:1. Validación operativa: **recall@10**, la fracción de estados críticos de la hora siguiente que el modelo pone entre las 10 estaciones más urgentes de cada hora, en los días con GBFS, con IC 95 % por bootstrap de días. **Cambio de métrica justificado (sección 3 del enunciado):** el MAE premia la mediana, mientras que el costo 3:1 lo minimiza el **cuantil 0,75** (=3/(3+1)). Por eso el **tuning optimiza el costo de CV** y el MAE se sigue registrando.
+
+**¿Cuántos datos hacen falta? Curva de aprendizaje** (LightGBM por defecto, misma CV): con 1 % de las filas CV MAE 1,663; 4 % 1,491; 20 % 1,439; 50 % 1,427; 100 % 1,424 (costo 3,24 → 2,85 → 2,74 → 2,72 → 2,71). La ganancia se aplana desde el 20 %: pasar del 4 % (v1) al 100 % mejora el MAE en 4,5 %.
+
+![](img/curva_aprendizaje.png){width=78%}
 
 ## 4. Diseño experimental (MLflow)
 
-MLflow 3.11 en Docker: Postgres 16 como *backend store* y artifact store en `./mlartifacts`, servido por el servidor (`--serve-artifacts`); experimento `ecobici-rebalanceo`, registro `ecobici-modelo`. Cada corrida registra hiperparámetros y semilla (42), datos (tabla, fecha de corte, filas, **hash** del conjunto: `7f35423b8eb8f9bf` en desarrollo), métricas (train, CV media ± std, segundos de entrenamiento e inferencia), tags (`fase`, `familia`, `git_commit`) y el pipeline con firma y ejemplo de entrada. Hay **103 corridas** exportadas a `docs/corridas.csv`. Excepción documentada: el Random Forest por defecto pesa **4,3 GB** y el proxy de artefactos lo recibe a ~0,8 MB/s (prueba con 1 GB), así que su corrida registra todo salvo el pickle (tag `modelo_serializado`, métrica `tamano_modelo_mb`).
+MLflow 3.11, experimento `ecobici-rebalanceo`, registro `ecobici-modelo`. Cada corrida registra hiperparámetros y semilla (42), datos (tabla, fecha de corte, filas, **hash** del conjunto), métricas (train, CV media ± std y por pliegue, segundos de entrenamiento e inferencia), tags (`fase`, `familia`, `git_commit`) y el pipeline con firma y ejemplo de entrada. **116 corridas** exportadas a `docs/corridas.csv`: 3 líneas base, 5 candidatos, LLM, 4 de curva de aprendizaje, 3 búsquedas padre con 98 configuraciones hijas y 2 finales.
+
+**Infraestructura.** El servidor compartido no permite Docker, así que la v2 corrió con MLflow como proceso (backend SQLite, artefactos servidos con `--serve-artifacts`) y 64 hilos repartidos entre procesos paralelos (`scripts/v2/run_all.sh`): candidatos y tuning se lanzaron como scripts que registran las **mismas** corridas que los notebooks; los notebooks 03 y 04 luego las **reanudan** desde MLflow y Optuna (por eso muestran `[reanudado]`). La base y los artefactos se copiaron a la laptop y se sirven con el `docker-compose` (servicio `mlflow-v2`, puerto 5001). **Excepciones documentadas:** (a) un Random Forest de hojas puras pesa decenas de GB (candidato ~123 GB, ajustado ~20 GB, estimados por nodos) y el proxy de artefactos sube a 0,8 MB/s (medido con 1 GB), así que esas corridas registran todo salvo el pickle (tag `modelo_serializado`, métrica `tamano_modelo_mb`); (b) dos reinicios del servidor cortaron el tuning: se reanudó desde el estudio en SQLite desplazando la semilla del TPE para no repetir configuraciones (el MLP repitió 2, que no se cuentan), y 6 configuraciones cortadas a la mitad quedaron como `KILLED`.
 
 ![](img/mlflow_comparacion.png){width=72%}
-<p class="fig">Comparación de corridas en la interfaz de MLflow.</p>
+<p class="fig">Comparación de las 13 corridas principales en la interfaz de MLflow (servidor v2 en Docker).</p>
 
-<div class="pb"></div>
-
-## 5. Resultados: líneas base y candidatos (CV de 3 pliegues, desarrollo)
+## 5. Resultados: líneas base y candidatos (CV de 3 pliegues, 25,8 M filas)
 
 | Modelo | Familia | Train MAE | CV MAE (media ± std) | Brecha | Costo 3:1 CV | Entren. (s) |
 |---|---|---|---|---|---|---|
-| Dummy (mediana) | línea base | 2,820 | 2,776 ± 0,090 | −0,04 | 6,621 ± 0,312 | 0,01 |
-| Perfil estacional (PSet #1) | línea base de negocio | 1,437 | 1,677 ± 0,104 | 0,24 | 3,140 ± 0,208 | 0,4 |
-| Ridge | lineal regularizado | 1,400 | 1,570 ± 0,051 | 0,17 | 2,989 ± 0,148 | 2,6 |
-| **LightGBM** | boosting | 1,329 | **1,491 ± 0,030** | 0,16 | 2,850 ± 0,142 | 4,6 |
-| Random Forest | bagging | **0,515** | 1,510 ± 0,032 | **0,99** | 2,849 ± 0,140 | 129 |
-| MLP | red neuronal | 1,328 | 1,516 ± 0,031 | 0,19 | 2,890 ± 0,122 | 328 |
-| Chronos-Bolt small (zero-shot)\* | estado del arte | 1,629 | 1,608 ± 0,021 | −0,02 | 4,167 ± 0,062 | 0 |
+| Dummy (mediana) | línea base | 2,823 | 2,775 ± 0,093 | −0,05 | 6,614 ± 0,321 | 0,3 |
+| Perfil estacional (PSet #1) | línea base de negocio | 1,473 | 1,533 ± 0,021 | 0,06 | 2,893 ± 0,165 | 10 |
+| Perfil ajustado al costo | línea base de negocio | 1,812 | 1,891 ± 0,083 | 0,08 | **2,637 ± 0,045** | 40 |
+| Ridge | lineal regularizado | 1,452 | 1,495 ± 0,018 | 0,04 | 2,854 ± 0,136 | 174 |
+| **LightGBM** | boosting | 1,377 | **1,424 ± 0,016** | 0,05 | 2,710 ± 0,139 | 119 |
+| MLP | red neuronal | 1,390 | 1,433 ± 0,020 | 0,04 | 2,716 ± 0,121 | 11.826 |
+| Random Forest | bagging | **0,549** | 1,439 ± 0,015 | **0,89** | 2,692 ± 0,134 | 1.536 |
+| Chronos-Bolt small (zero-shot)\* | estado del arte | 1,617 | 1,591 ± 0,058 | −0,03 | 4,121 ± 0,154 | 0 |
 
-\*Evaluado en 10 mil filas por pliegue (inferencia de ~6 s por cada 1.000 predicciones); el perfil en esas mismas filas da 1,682. **Lectura:** los 4 modelos entrenados superan a ambas líneas base; el RF memoriza (brecha 0,99, hojas de 1 muestra); Chronos, sin entrenar con nuestros datos, supera al perfil en MAE pero no en costo, porque pronostica la mediana. **LLM por prompting** (`gemini-3.5-flash-lite`, temperatura 0, JSON; `gemini-2.5-flash` ya no se habilita a cuentas nuevas): con el contexto que tendría un operador, en 60 filas del pliegue 3 obtiene **MAE 1,90** frente a 1,95 del perfil y 1,85 de LightGBM en las mismas filas, a 7,3 s por predicción: compite con el perfil, pero no es viable para 682 estaciones cada 15 min. La **curva de aprendizaje** se ve en la brecha train–CV: casi nula en Chronos y el dummy (subajuste), ~0,16–0,19 en boosting y MLP y 0,99 en el RF.
+\*Evaluado en 200 mil filas por pliegue en GPU (163 ms por cada 1.000 predicciones); el perfil en esas mismas filas da 1,530. **Perfil ajustado al costo:** el perfil multiplicado por el factor que minimiza el costo 3:1 en train (1,35 en el modelo final); se añadió para que los candidatos compitan con una línea base que ya sabe que quedarse corto cuesta el triple. **Lectura:** en MAE los 4 modelos entrenados superan a ambas líneas base; **en costo 3:1, ningún candidato por defecto supera al perfil ajustado al costo (2,637)** — hallazgo: entrenados con pérdida simétrica, predicen la mediana y se quedan cortos; solo el tuning sobre el costo lo corrige (sección 6). El RF memoriza (brecha 0,89, hojas de 1 muestra); con todo el train la brecha de los demás cae a 0,04–0,05 (0,16–0,19 en la v1). Chronos, sin entrenar con nuestros datos, empata con el perfil en MAE pero no en costo, porque pronostica la mediana. **LLM por prompting** (`gemini-3.5-flash-lite`, temperatura 0, JSON; `gemini-2.5-flash` ya no se habilita a cuentas nuevas): con el contexto que tendría un operador, en 60 filas del pliegue 3 obtiene **MAE 2,23** frente a 2,05 del perfil y 1,92 de LightGBM en las mismas filas, a 5,2 s por predicción: no supera al perfil y no es viable para 682 estaciones cada 15 min.
 
 ![](img/candidatos.png){width=100%}
 
 ## 6. Tuning (Optuna TPE, 30 configuraciones por modelo, corridas hijas anidadas)
 
-Top 3 por CV MAE: LightGBM, Random Forest y MLP. Se usa TPE porque con 30 pruebas una rejilla cubre 2–3 valores por hiperparámetro y la búsqueda aleatoria no aprende de las pruebas anteriores. Espacios en escala log donde el efecto es multiplicativo (tasa de aprendizaje, regularización, hojas); LightGBM incluye la función de pérdida (L2, L1, Poisson, cuantil 0,75). La búsqueda es reanudable (estudio en SQLite).
+Top 3 por CV MAE: LightGBM, MLP y Random Forest. Se usa TPE porque con 30 pruebas una rejilla cubre 2–3 valores por hiperparámetro y la búsqueda aleatoria no aprende de las pruebas anteriores. Espacios en escala log donde el efecto es multiplicativo (tasa de aprendizaje, regularización, hojas); LightGBM incluye la función de pérdida (L2, L1, Poisson, cuantil 0,75). Las tres búsquedas corrieron en paralelo y son reanudables (estudio en SQLite).
 
 | Modelo | Costo por defecto | Costo ajustado | Mejora | ¿> std entre pliegues? | MAE ajustado | Búsqueda |
 |---|---|---|---|---|---|---|
-| **LightGBM** | 2,850 ± 0,142 | **2,509 ± 0,062** | 0,341 | **Sí** | 1,786 | 13 min |
-| MLP | 2,890 ± 0,122 | 2,805 ± 0,132 | 0,084 | No (no cuenta) | 1,495 | 133 min |
-| Random Forest | 2,849 ± 0,140 | 2,806 ± 0,138 | 0,044 | No (no cuenta) | 1,481 | 23 min |
+| **LightGBM** | 2,710 ± 0,139 | **2,389 ± 0,049** | 0,321 | **Sí** | 1,757 | 4,7 h |
+| Random Forest | 2,692 ± 0,134 | 2,651 ± 0,136 | 0,041 | No (no cuenta) | 1,412 | 6,1 h |
+| MLP | 2,716 ± 0,121 | 2,680 ± 0,144 | 0,037 | No (no cuenta) | 1,407 | 65 h |
 
-El mejor LightGBM usa la **pérdida cuantil 0,75** (lr 0,041; 285 árboles; 200 hojas; `min_child_samples` 18; `colsample` 0,46): sube el MAE (predice por encima de la mediana) y baja el costo un 12 %, justo lo que anticipa la teoría. En MLP y RF el tuning no mejora más que el ruido entre pliegues, y así se reporta.
+El mejor LightGBM usa la **pérdida cuantil 0,75** (lr 0,129; 969 árboles; 252 hojas; `min_child_samples` 222; `colsample` 0,66): sube el MAE (predice por encima de la mediana) y baja el costo un 12 %, justo lo que anticipa la teoría, y ahora sí supera al perfil ajustado al costo (2,637). En MLP y RF el tuning no mejora más que el ruido entre pliegues, y así se reporta.
 
 ![](img/tuning_historia.png){width=100%}
 
 ## 7. Decisión
 
-**Regla fijada antes del test:** ganador = menor costo 3:1 de CV entre los modelos ajustados, confirmado solo si no pierde recall@10 frente a la línea base de negocio. **Champion: LightGBM con pérdida cuantil 0,75** (CV 2,509 ± 0,062) frente al **challenger MLP** (2,805 ± 0,132): la diferencia de 0,296 **supera** la mayor desviación entre pliegues (0,132). (El MLP queda segundo frente al RF por 0,0001: es un empate práctico; el MLP además se puede registrar, mientras que el RF con hojas de 1 muestra no.) Ambos se reentrenaron con el 20 % de cada día del train (5,16 M filas, hash `477fa9c78491757d`) y se evaluaron **una sola vez** en octubre de 2026 (2,03 M filas):
+**Reglas fijadas antes del test:** ganador = menor costo 3:1 de CV entre los modelos ajustados, confirmado solo si no pierde recall@10 frente a la línea base de negocio; y **solo compiten modelos registrables** (≤ 400 MB): el RF ajustado (~20 GB, segundo en CV con 2,651) tardaría ~7 h en servirse por el proxy y no es operable, así que se reporta pero no va al registro. **Champion: LightGBM con pérdida cuantil 0,75** (CV 2,389 ± 0,049) frente al **challenger MLP** (2,680 ± 0,144): la diferencia de 0,291 **supera** la mayor desviación entre pliegues (0,144). Ambos se reentrenaron con el 100 % del train (25,8 M filas) y se evaluaron **una sola vez** en octubre de 2026 (2,03 M filas):
 
 | Test (oct-2026) | MAE | Costo 3:1 | Costo 2:1 | Costo 5:1 | Bicis no anticipadas | recall@10 [IC 95 %] |
 |---|---|---|---|---|---|---|
-| **Champion LightGBM q0,75** | 1,715 | **2,450** | **2,082** | **3,186** | **746 mil** | **0,713** [0,653; 0,764] |
-| Challenger MLP | **1,431** | 2,859 | 2,145 | 4,287 | 1,45 M | 0,706 [0,644; 0,754] |
-| Perfil estacional (negocio) | 1,570 | 3,154 | 2,362 | 4,738 | 1,61 M | 0,703 [0,649; 0,757] |
+| **Champion LightGBM q0,75** | 1,703 | **2,419** | **2,061** | **3,136** | **727 mil** | 0,699 [0,644; 0,749] |
+| Challenger MLP | **1,411** | 2,823 | 2,117 | 4,235 | 1,43 M | **0,716** [0,649; 0,774] |
+| Perfil ajustado al costo | 1,896 | 2,716 | 2,306 | 3,536 | 832 mil | 0,708 [0,650; 0,764] |
+| Perfil estacional (negocio) | 1,560 | 3,139 | 2,349 | 4,719 | 1,60 M | 0,711 [0,649; 0,770] |
 | Dummy (mediana) | 2,877 | 6,906 | 4,892 | 10,935 | 4,09 M | — |
 | Solo inventario / azar | — | — | — | — | — | 0,621 / 0,280 |
 
-**Métrica de negocio:** frente a lo que se hace hoy (perfil histórico), el champion **reduce el costo 3:1 en 22 %** y **deja 54 % menos bicicletas sin anticipar** (746 mil frente a 1,61 M en el mes), y el orden se mantiene con pesos 2:1 y 5:1, así que la decisión no depende del 3:1 elegido. A cambio tiene peor MAE (1,71 frente a 1,57): sobreestima a propósito, lo que en operación se traduce en algún viaje de camión de más. En recall@10 (242 mil filas operativas, 25 oct desde las 22:00 al 31 oct, 27,9 % de estados críticos) el champion **no pierde** frente al perfil (0,713 frente a 0,703; los IC se traslapan: empate estadístico) y ambos superan a mirar solo el inventario (0,621) y al azar (0,280): **se confirma**. **Costo y explicabilidad:** LightGBM entrena en 51 s con 5,16 M filas (MLP 1.537 s), predice 1.000 filas en 3,8 ms y su pickle pesa 9 MB. La importancia por permutación en test la dominan `hora` y `estacion_codigo` (que alimentan el perfil dentro del Pipeline), seguidas de `dia_semana` y del flujo de la última hora: el modelo aprende el patrón estación×hora y lo corrige con la demanda reciente, una lógica que un operador puede auditar. **Registro:** `ecobici-modelo` versión **1** = `@champion` (run `031e0b1938774f88b71fcd24d6ea6540`), versión **2** = `@challenger` (run `5cbf84f7843d413f93e01bac36127db2`). Al cargar `models:/ecobici-modelo@champion` en limpio se reproducen exactamente el MAE (1,714546) y el costo (2,450005) del test.
+**Métrica de negocio:** frente a lo que se hace hoy (perfil histórico), el champion **reduce el costo 3:1 en 23 %** y **deja 55 % menos bicicletas sin anticipar** (727 mil frente a 1,60 M en el mes); frente al perfil ajustado al costo, 11 % menos costo y 13 % menos bicis sin anticipar. El orden se mantiene con pesos 2:1 y 5:1, así que la decisión no depende del 3:1 elegido. A cambio tiene peor MAE (1,70 frente a 1,56): sobreestima a propósito, lo que en operación se traduce en algún viaje de camión de más. **En recall@10** (242 mil filas operativas, 25 oct 22:00 → 31 oct, 27,9 % de estados críticos) **no se distingue de las líneas base** (0,699 frente a 0,708–0,716; los IC se traslapan casi por completo: empate estadístico), así que no pierde y **se confirma**; pero tampoco ordena mejor las estaciones críticas: su ventaja está en cuántas bicis faltan, no en cuáles estaciones priorizar. Todos superan a mirar solo el inventario (0,621) y al azar (0,280). **Costo y explicabilidad:** LightGBM entrena en 6,6 min con 25,8 M filas (MLP 2,3 h), predice 1.000 filas en 2,9 ms y pesa 25 MB. **¿Por qué predice lo que predice?** La importancia por permutación en test la dominan `estacion_codigo` y `hora` (que alimentan el perfil dentro del Pipeline), seguidas de `dia_semana`, la franja y el flujo de la última hora: el modelo aprende el patrón estación×hora y lo corrige con la demanda reciente, y la pérdida cuantil lo desplaza hacia arriba; es una lógica que un operador puede auditar. **Registro:** `ecobici-modelo` versión **1** = `@champion` (run `c9d52966980d491491e389ef3b7cf5fa`), versión **2** = `@challenger` (run `fab306393c3d4e82ae9f765463310915`). Al cargar `models:/ecobici-modelo@champion` en limpio se reproducen exactamente el MAE (1,702600) y el costo (2,419317) del test.
 
 ![](img/seleccion_test.png){width=100%}
 
 ## 8. Limitaciones
 
-1. **Muestra del 4 %** para candidatos y tuning (y 20 % para el modelo final): con todo el train, el tuning del MLP pasaría de 2 h a más de un día. Puede subestimar un poco a los modelos que más ganan con datos.
+1. **Más datos ayudaron poco.** Contra la v1 (4 % / 20 % de las filas), el champion pasa en test de costo 2,450 a 2,419 (−1,3 %) y de MAE 1,715 a 1,703; el challenger de 2,859 a 2,823, y el recall@10 se mueve dentro del IC (0,713 → 0,699). La curva de aprendizaje (sección 3) muestra el porqué: el modelo está limitado por las features, no por la cantidad de filas. El costo fue de días de cómputo frente a horas.
 2. **Inventario solo en 6 días** (26–31 oct): el recall@k tiene IC amplios; la métrica principal (costo) sí usa todo el mes de test.
 3. **Censura de la demanda:** si la estación está vacía nadie puede sacar bici; el modelo aprende las salidas observadas, no la demanda real, y subestima justo donde más importa.
 4. **Un solo mes de test** (octubre): no prueba la estabilidad en otras estaciones del año (la CV sí cubre dic–sep).
-5. Chronos y el LLM se evaluaron en submuestras (10 mil y 60 filas) por costo de inferencia; el Random Forest por defecto no tiene pickle en MLflow (4,3 GB).
-6. 67.755 filas con capacidad distinta del catálogo (WARN de dbt heredado del PSet #2); estaciones fuera de servicio sin marca explícita en el feed.
+5. **Modelos que no se pudieron registrar:** el Random Forest (candidato y ajustado) por su tamaño; quedó fuera de la decisión por la regla de despliegue, aunque fue segundo en CV.
+6. **Reanudaciones del tuning:** los dos reinicios del servidor obligaron a desplazar la semilla del TPE; la secuencia exacta de configuraciones no es la de una corrida sin cortes (el resultado se reproduce desde el estudio guardado en SQLite, no re-ejecutando la búsqueda).
+7. Chronos y el LLM se evaluaron en submuestras (200 mil y 60 filas) por costo de inferencia; 67.755 filas con capacidad distinta del catálogo (WARN de dbt heredado del PSet #2).

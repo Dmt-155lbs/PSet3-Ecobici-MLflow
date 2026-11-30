@@ -15,8 +15,15 @@ OBT (Snowflake, PSet #2) → EDA → Features → Pipeline → Líneas base → 
 | Validación | CV temporal (TimeSeriesSplit por día), 3 pliegues, 1 día de hueco; test = octubre 2026 |
 | Métrica técnica | MAE |
 | Métrica de negocio | Costo asimétrico 3:1 (subestimar cuesta el triple) + recall@10 de estados críticos con inventario GBFS |
-| Tracking | MLflow 3.11 en Docker (Postgres + artifact store), experimento `ecobici-rebalanceo` |
+| Tracking | MLflow 3.11, experimento `ecobici-rebalanceo` (116 corridas). v2: backend SQLite servido en Docker (puerto 5001) |
 | Registro | `ecobici-modelo`, alias `champion` y `challenger` |
+
+> **Esta es la rama `v2`, la entrega final:** el mismo código y los mismos notebooks que la v1
+> (tag [`v1`](https://github.com/Dmt-155lbs/PSet3-Ecobici-MLflow/tree/v1), laptop, muestras del 4 % y 20 %
+> de las filas), corridos con el **100 % del train** (25,8 M filas) en un servidor de la universidad.
+> La regla se fijó antes de correr: la v2 se entrega salga mejor o peor en el test; la v1 queda solo
+> como comparación. Resultado en test (oct-2026): champion LightGBM cuantil 0,75, costo 3:1 **2,419**
+> (v1: 2,450), MAE 1,703; challenger MLP. Detalle en el memo y en [`scripts/v2/README.md`](scripts/v2/README.md).
 
 Memo técnico: [`docs/PSet3_memo_parra_changotasig_aguiar_lopez_martinez.pdf`](docs/) ·
 todas las corridas: [`docs/corridas.csv`](docs/corridas.csv)
@@ -44,6 +51,21 @@ Abre http://localhost:5000. Son dos contenedores:
 |---|---|
 | `mlflow-db` (Postgres 16) | **Backend store**: parámetros, métricas, tags y Model Registry |
 | `mlflow` (MLflow 3.11.1) | Servidor de tracking; **artifact store** en la carpeta `./mlartifacts` (bind mount), servido por HTTP (`--serve-artifacts`) |
+
+### Ver las corridas de la v2 (puerto 5001)
+
+La v2 corrió en un servidor sin Docker, con MLflow como proceso y backend SQLite. Su base y sus
+artefactos (~80 MB) se copian a la carpeta `v2_mlflow/` (ignorada por git; el archivo
+`pset3_mlflow_v2.tgz` lo comparte el equipo) y se sirven con el mismo `docker-compose`:
+
+```bash
+mkdir -p v2_mlflow && tar xzf pset3_mlflow_v2.tgz -C v2_mlflow   # crea mlflow-db/, mlartifacts/, data/
+docker compose up -d --build mlflow-v2
+```
+
+Abre http://localhost:5001: experimento `ecobici-rebalanceo` con las 116 corridas y `ecobici-modelo`
+con `@champion` (versión 1) y `@challenger` (versión 2). Para reproducir desde ahí:
+`MLFLOW_TRACKING_URI=http://localhost:5001`.
 
 Si el puerto 5000 está ocupado: `PUERTO_MLFLOW=5001` en `.env` y
 `MLFLOW_TRACKING_URI=http://localhost:5001`.
@@ -77,15 +99,23 @@ docker run --rm --env-file ../pset_2/.env -v "<ruta>/datos_ecobici/raw:/datos/ra
 
 ## 4. Orden de ejecución de los notebooks
 
-Desde `notebooks/`, cada uno con **Restart & Run All** (la salida guardada es la evidencia):
+Desde `notebooks/`, cada uno con **Restart & Run All** (la salida guardada es la evidencia). El tamaño
+de la corrida se controla con variables de entorno (`src/config.py`): sin ellas, los notebooks
+reproducen la v1 en una laptop; con `scripts/v2/entorno.sh`, la v2.
+
+**Por qué los notebooks 03 y 04 de la v2 dicen `[reanudado]`:** con 25,8 M de filas, los candidatos y
+el tuning se lanzaron en paralelo como scripts (`scripts/v2_candidato.py`, `scripts/v2_tuning.py`)
+que registran exactamente las mismas corridas. Al ejecutarse, el notebook busca cada corrida en
+MLflow (mismo nombre, fase y hash de datos) y, si ya existe, la lee en vez de reentrenar; el tuning
+se lee del estudio de Optuna guardado en SQLite. Las tablas y gráficos salen de esas corridas.
 
 | # | Notebook | Qué hace | Tiempo aprox. |
 |---|---|---|---|
 | 1 | `01_eda.ipynb` | Tamaño, tipos, faltantes, distribución del target, atípicos (IQR y Z), Spearman, hallazgos | 5 min |
 | 2 | `02_features.ipynb` | División train/test, CV, features derivadas con ablación, **pruebas de no-fuga**; construye la serie para Chronos | 10 min |
-| 3 | `03_baseline_candidatos.ipynb` | 2 líneas base + 5 familias (Ridge, Random Forest, LightGBM, MLP, Chronos-Bolt) + LLM (`gemini-3.5-flash-lite`) | 60 min |
-| 4 | `04_tuning.ipynb` | Optuna sobre los 3 mejores, 30 corridas hijas cada uno (reanudable) | 3 h (MLP: 2 h 15) |
-| 5 | `05_seleccion.ipynb` | Ganador vs. segundo, test único, recall@k, registro `champion`/`challenger`, reproducción desde el registro, `docs/corridas.csv` | 50 min |
+| 3 | `03_baseline_candidatos.ipynb` | 3 líneas base + 5 familias (Ridge, Random Forest, LightGBM, MLP, Chronos-Bolt) + curva de aprendizaje + LLM (`gemini-3.5-flash-lite`) | v1: 60 min · v2: ~8 h en paralelo |
+| 4 | `04_tuning.ipynb` | Optuna sobre los 3 mejores, 30 corridas hijas cada uno (reanudable) | v1: 3 h · v2: 65 h (MLP) en paralelo |
+| 5 | `05_seleccion.ipynb` | Ganador vs. segundo, test único, recall@k, registro `champion`/`challenger`, reproducción desde el registro, `docs/corridas.csv` | v1: 50 min · v2: ~5 h |
 
 ```bash
 cd notebooks
@@ -106,7 +136,10 @@ pset_3/
 │   ├── pipeline.py             Features, Pipeline + ColumnTransformer, modelos, métricas
 │   ├── tracking.py             Evaluación con CV y registro estándar en MLflow
 │   └── fundacionales.py        Chronos-Bolt (zero-shot) y LLM por prompting
+├── src/config.py               Tamaño de la corrida por variables de entorno (v1 / v2)
+├── src/tuning.py               Espacios de búsqueda y estudio de Optuna reanudable
 ├── scripts/cargar_gbfs_historico.py
+├── scripts/v2_*.py, scripts/v2/  Orquestación de la v2 en el servidor (ver su README)
 └── docs/
     ├── corridas.csv            Export de mlflow.search_runs
     ├── img/                    Gráficos del memo
@@ -116,4 +149,5 @@ pset_3/
 ## 6. Costos
 
 Snowflake: recarga del pipeline del PSet #2 (14 meses, 21,9 M de viajes) y lectura de la OBT,
-con el warehouse XSMALL y el monitor de recursos de 40 créditos. El entrenamiento corre en local.
+con el warehouse XSMALL y el monitor de recursos de 40 créditos. v1: el entrenamiento corre en local. v2: servidor de la
+universidad, 64 hilos de CPU y una GPU (solo para Chronos), ~4 días de cómputo.

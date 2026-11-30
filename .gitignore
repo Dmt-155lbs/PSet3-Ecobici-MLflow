@@ -17,3 +17,4 @@ __pycache__/
 
 mlflow-db/
 logs_v2/
+v2_mlflow/

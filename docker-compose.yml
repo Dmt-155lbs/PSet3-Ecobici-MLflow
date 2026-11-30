@@ -56,5 +56,27 @@ services:
       - ./mlartifacts:/mlartifacts
     restart: unless-stopped
 
+  # v2 (100 % de los datos, corrida en el servidor de la U): mismo MLflow, pero sirve el
+  # backend SQLite y los artefactos que se copiaron del servidor a ./v2_mlflow (ignorada por git).
+  #   docker compose up -d mlflow-v2   ->  http://localhost:5001
+  mlflow-v2:
+    build: ./mlflow
+    image: pset3-mlflow:3.11.1
+    container_name: pset3-mlflow-v2
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:////v2/mlflow-db/mlflow.db
+      --artifacts-destination /v2/mlartifacts
+      --serve-artifacts
+      --host 0.0.0.0
+      --port 5000
+      --workers 1
+      --allowed-hosts "localhost:*,127.0.0.1:*,mlflow-v2:*"
+    ports:
+      - "${PUERTO_MLFLOW_V2:-5001}:5000"
+    volumes:
+      - ./v2_mlflow:/v2
+    restart: unless-stopped
+
 volumes:
   mlflow-db:

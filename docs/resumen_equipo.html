@@ -55,7 +55,7 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
 <main class="hoja">
   <header style="display:grid; gap:6px">
     <h1>PSet 3 · Ecobici CDMX: el flujo completo, fase por fase</h1>
-    <p class="sub">Parra, Changotasig, Aguiar, López, Martínez · 21–23 nov 2026 · github.com/Dmt-155lbs/PSet3-Ecobici-MLflow</p>
+    <p class="sub">Parra, Changotasig, Aguiar, López, Martínez · 21–29 nov 2026 · github.com/Dmt-155lbs/PSet3-Ecobici-MLflow/tree/v2 · <b>versión 2 (entrega final)</b></p>
     <p><b>Objetivo:</b> predecir cuántas bicis van a <b>salir</b> de cada una de las 682 estaciones en la <b>próxima hora</b>, cada 15 min. Sumado a las bicis que hay ahora, dice qué estación se va a vaciar y adónde mandar un camión (idea C del PSet 1).</p>
     <div class="flujo"><span>Snowflake: OBT del PSet 2 (27,9 M filas)</span><i>→</i><span>01 EDA</span><i>→</i><span>02 features</span><i>→</i><span>corte train / test</span><i>→</i><span>03 líneas base + candidatos</span><i>→</i><span>04 tuning</span><i>→</i><span>05 selección + registro</span></div>
   </header>
@@ -71,14 +71,13 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
       <p class="sub" style="margin-top:6px">Se promedia en todas las estaciones y horas: menor es mejor. Para comparar se usa también el MAE (error promedio en bicis, sin castigo extra) y el <b>recall@10</b>: de las estaciones que de verdad entran en riesgo, ¿cuántas quedan entre las 10 que el camión visitaría esa hora?</p>
     </div>
     <div class="caja">
-      <h3>¿Por qué no se entrenó con todas las filas?</h3>
+      <h3>¿Por qué hay dos versiones (v1 y v2)?</h3>
       <ul>
-        <li>Probar modelos es entrenar muchas veces: unos <b>300 entrenamientos</b> (7 modelos y 90 configuraciones de tuning, cada uno en 3 pliegues).</li>
-        <li>Con las 25,8 M filas del train, cada uno tarda ~25 veces más: solo el tuning del MLP pasaría de 2 h a <b>más de 2 días</b> en la laptop.</li>
-        <li>Por eso, para <b>probar</b> se usó el <b>4 % de las filas de cada día</b> (1 M filas). Cada día del año sigue representado: feriados, horas y estaciones.</li>
-        <li>Sacar filas sueltas no rompe nada: cada fila ya trae calculado su pasado (salidas de la última hora, de ayer, de la semana pasada).</li>
-        <li>El <b>modelo ganador</b> se reentrenó con el <b>20 %</b> (5,2 M filas). El <b>test</b> (octubre) se usó <b>completo</b>.</li>
-        <li>La RAM solo pesaba en el Random Forest: con el 4 % ya ocupaba 4,3 GB.</li>
+        <li>Probar modelos es entrenar muchas veces: unos <b>300 entrenamientos</b> (8 modelos y 90 configuraciones de tuning, cada uno en 3 pliegues).</li>
+        <li><b>v1 (laptop):</b> con las 25,8 M filas no cabía en tiempo, así que se probó con el <b>4 % de las filas de cada día</b> y el ganador se reentrenó con el 20 %.</li>
+        <li><b>v2 (servidor de la U, 64 hilos):</b> el mismo código con el <b>100 % de las filas</b>. Tardó ~4 días; solo el tuning del MLP, 65 h.</li>
+        <li>Antes de correrla se acordó: <b>la v2 es la entrega</b>, salga mejor o peor. La v1 queda solo para comparar (rama <code>main</code>, tag <code>v1</code>).</li>
+        <li><b>¿Ayudó tener más datos? Poco.</b> El costo en test bajó de 2,45 a 2,42 (−1 %). La curva de aprendizaje lo explica: del 4 % al 100 % el error baja solo 4,5 %.</li>
       </ul>
     </div>
   </section>
@@ -115,16 +114,16 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
       <div class="tabla"><table>
         <thead><tr><th>Feature nueva</th><th>Qué es</th><th>Error si se quita (MAE)</th></tr></thead>
         <tbody>
-          <tr><td>Con todas</td><td>—</td><td><div class="barra"><b style="width:60px"></b>1,491</div></td></tr>
-          <tr><td>Promedio histórico</td><td>salidas típicas de esa estación, día y hora</td><td><div class="barra"><b class="mal" style="width:94px"></b>1,527 ▲</div></td></tr>
-          <tr><td>Hora circular (sin/cos)</td><td>las 23:45 quedan junto a las 00:00</td><td><div class="barra"><b class="mal" style="width:68px"></b>1,499 ▲</div></td></tr>
-          <tr><td>Salidas últimos 75 min</td><td>ventana reciente más larga</td><td><div class="barra"><b class="base" style="width:61px"></b>1,492 · no aporta</div></td></tr>
+          <tr><td>Con todas</td><td>—</td><td><div class="barra"><b style="width:60px"></b>1,424</div></td></tr>
+          <tr><td>Promedio histórico</td><td>salidas típicas de esa estación, día y hora</td><td><div class="barra"><b class="mal" style="width:150px"></b>1,519 ▲</div></td></tr>
+          <tr><td>Hora circular (sin/cos)</td><td>las 23:45 quedan junto a las 00:00</td><td><div class="barra"><b class="mal" style="width:68px"></b>1,432 ▲</div></td></tr>
+          <tr><td>Salidas últimos 75 min</td><td>ventana reciente más larga</td><td><div class="barra"><b class="base" style="width:60px"></b>1,423 · no aporta</div></td></tr>
         </tbody>
-      </table><p class="sub">Barras: diferencias de MAE a escala. Sin ninguna feature nueva: 1,541.</p></div>
+      </table><p class="sub">Barras: diferencias de MAE a escala (25,8 M filas). Sin ninguna feature nueva: 1,530.</p></div>
       <div class="tabla"><table class="dec">
         <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
         <tbody>
-          <tr><td>El promedio histórico se calcula dentro del Pipeline</td><td>Calculado con todos los datos, el modelo hace trampa: la validación sale 10–20 % mejor de lo real.</td></tr>
+          <tr><td>El promedio histórico se calcula dentro del Pipeline</td><td>Calculado con todos los datos, el modelo hace trampa: la validación sale 4–5 % mejor de lo real (10–20 % en la v1, con menos filas).</td></tr>
           <tr><td>Inventario fuera de las features</td><td>Solo existe 6 días: se usa solo para medir.</td></tr>
           <tr><td>Prueba de no-fuga</td><td>Se recalculó el pasado y el futuro de cada fila: coinciden.</td></tr>
         </tbody>
@@ -141,7 +140,7 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
           <tr><td>Train</td><td>1 sep 2025 → 29 sep 2026</td><td class="n">25,8 M</td></tr>
           <tr><td>Descartado</td><td>30 sep 2026</td><td class="n">su futuro ya es octubre</td></tr>
           <tr><td><b>Test</b> (una sola vez, al final)</td><td>octubre 2026</td><td class="n">2,03 M</td></tr>
-          <tr><td>Muestra para probar modelos</td><td>4 % de cada día del train</td><td class="n">1,03 M</td></tr>
+          <tr><td>Filas para probar modelos</td><td>100 % del train (v1: 4 %)</td><td class="n">25,8 M</td></tr>
           <tr><td>Pliegue 1 · valida con</td><td>10 dic 2025 → 17 mar 2026</td><td class="n">entrena con lo anterior</td></tr>
           <tr><td>Pliegue 2 · valida con</td><td>18 mar → 23 jun 2026</td><td class="n">entrena con lo anterior</td></tr>
           <tr><td>Pliegue 3 · valida con</td><td>24 jun → 29 sep 2026</td><td class="n">entrena con lo anterior</td></tr>
@@ -153,7 +152,7 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
           <tr><td>Test = octubre</td><td>Único mes con viajes e inventario a la vez.</td></tr>
           <tr><td>Validación en el tiempo, por días, 3 pliegues</td><td>Nunca se entrena con el futuro. Por días, para no partir una hora entre train y validación.</td></tr>
           <tr><td>1 día de hueco entre train y validación</td><td>La última hora del train “mira” 60 min adelante.</td></tr>
-          <tr><td>3 pliegues y no 5</td><td>Cubren invierno, primavera y verano; 5 duplicaban el tiempo del MLP.</td></tr>
+          <tr><td>3 pliegues y no 5</td><td>Cubren invierno, primavera y verano; cada pliegue extra suma ~22 h al tuning del MLP.</td></tr>
         </tbody>
       </table></div>
     </div>
@@ -165,14 +164,15 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
       <div class="tabla"><table>
         <thead><tr><th>Modelo</th><th>MAE</th><th>Costo 3:1</th><th>Entrena</th></tr></thead>
         <tbody>
-          <tr><td>Predecir siempre 2 (base)</td><td class="n">2,776</td><td><div class="barra"><b class="base" style="width:150px"></b>6,62</div></td><td class="n">0 s</td></tr>
-          <tr><td>Promedio histórico (base de negocio)</td><td class="n">1,677</td><td><div class="barra"><b class="base" style="width:71px"></b>3,14</div></td><td class="n">0,4 s</td></tr>
-          <tr><td>Chronos-Bolt (sin entrenar)</td><td class="n">1,608</td><td><div class="barra"><b style="width:94px"></b>4,17</div></td><td class="n">0 s</td></tr>
-          <tr><td>Ridge</td><td class="n">1,570</td><td><div class="barra"><b style="width:68px"></b>2,99</div></td><td class="n">3 s</td></tr>
-          <tr><td>MLP</td><td class="n">1,516</td><td><div class="barra"><b style="width:65px"></b>2,89</div></td><td class="n">328 s</td></tr>
-          <tr><td>Random Forest</td><td class="n">1,510</td><td><div class="barra"><b style="width:64px"></b>2,85</div></td><td class="n">129 s</td></tr>
-          <tr class="gana"><td>LightGBM</td><td class="n">1,491</td><td><div class="barra"><b style="width:64px"></b>2,85</div></td><td class="n">5 s</td></tr>
-          <tr><td>LLM Gemini (60 filas)</td><td class="n">1,90</td><td class="n" colspan="2">promedio en esas filas 1,95 · 7 s por predicción</td></tr>
+          <tr><td>Predecir siempre 2 (base)</td><td class="n">2,775</td><td><div class="barra"><b class="base" style="width:150px"></b>6,61</div></td><td class="n">0 s</td></tr>
+          <tr><td>Promedio histórico (base de negocio)</td><td class="n">1,533</td><td><div class="barra"><b class="base" style="width:66px"></b>2,89</div></td><td class="n">10 s</td></tr>
+          <tr><td>Promedio × 1,35 (base ajustada al costo, nueva)</td><td class="n">1,891</td><td><div class="barra"><b class="base" style="width:60px"></b>2,64</div></td><td class="n">40 s</td></tr>
+          <tr><td>Chronos-Bolt (sin entrenar)</td><td class="n">1,591</td><td><div class="barra"><b style="width:93px"></b>4,12</div></td><td class="n">0 s</td></tr>
+          <tr><td>Ridge</td><td class="n">1,495</td><td><div class="barra"><b style="width:65px"></b>2,85</div></td><td class="n">3 min</td></tr>
+          <tr><td>Random Forest</td><td class="n">1,439</td><td><div class="barra"><b style="width:61px"></b>2,69</div></td><td class="n">26 min</td></tr>
+          <tr><td>MLP</td><td class="n">1,433</td><td><div class="barra"><b style="width:62px"></b>2,72</div></td><td class="n">3,3 h</td></tr>
+          <tr class="gana"><td>LightGBM</td><td class="n">1,424</td><td><div class="barra"><b style="width:61px"></b>2,71</div></td><td class="n">2 min</td></tr>
+          <tr><td>LLM Gemini (60 filas)</td><td class="n">2,23</td><td class="n" colspan="2">promedio en esas filas 2,05 · 5 s por predicción</td></tr>
         </tbody>
       </table></div>
       <div class="tabla"><table class="dec">
@@ -180,8 +180,9 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
         <tbody>
           <tr><td>Chronos como estado del arte; Gemini como LLM</td><td>Chronos predice series sin entrenar; el PDF pide probar un LLM.</td></tr>
           <tr><td>Gemini 2.5 Flash → 3.5 Flash-Lite</td><td>El 2.5 ya no se activa en cuentas nuevas.</td></tr>
-          <tr><td>Random Forest sin guardar su archivo</td><td>Pesa 4,3 GB y MLflow lo subía a 0,8 MB/s; se colgó 6 h.</td></tr>
-          <tr><td>Notebooks que se reanudan</td><td>Tras dos cuelgues: lo terminado no se repite.</td></tr>
+          <tr><td>Nueva base: promedio × 1,35 ajustado al costo</td><td>Una base que ya sabe que faltar cuesta el triple. <b>Hallazgo:</b> ningún candidato sin ajustar le gana en costo (2,64).</td></tr>
+          <tr><td>Random Forest sin guardar su archivo</td><td>Pesa ~123 GB y MLflow sube a 0,8 MB/s (también en el servidor).</td></tr>
+          <tr><td>Candidatos y tuning en paralelo; los notebooks los leen</td><td>Con 25,8 M filas se lanzaron como scripts; los notebooks 03 y 04 muestran <code>[reanudado]</code>.</td></tr>
           <tr><td>Pasan al tuning: LightGBM, RF y MLP</td><td>Los 3 de menor MAE entre los que tienen hiperparámetros.</td></tr>
         </tbody>
       </table></div>
@@ -194,9 +195,9 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
       <div class="tabla"><table>
         <thead><tr><th>Modelo</th><th>Costo por defecto → ajustado</th><th>¿Mejora real?</th><th>Tiempo</th></tr></thead>
         <tbody>
-          <tr class="gana"><td>LightGBM</td><td><div class="barra"><b class="base" style="width:86px"></b>2,85</div><div class="barra"><b style="width:75px"></b>2,51</div></td><td>Sí: 0,34 &gt; 0,14</td><td class="n">13 min</td></tr>
-          <tr><td>MLP</td><td><div class="barra"><b class="base" style="width:87px"></b>2,89</div><div class="barra"><b style="width:84px"></b>2,81</div></td><td>No: 0,08 &lt; 0,12</td><td class="n">133 min</td></tr>
-          <tr><td>Random Forest</td><td><div class="barra"><b class="base" style="width:86px"></b>2,85</div><div class="barra"><b style="width:84px"></b>2,81</div></td><td>No: 0,04 &lt; 0,14</td><td class="n">23 min</td></tr>
+          <tr class="gana"><td>LightGBM</td><td><div class="barra"><b class="base" style="width:82px"></b>2,71</div><div class="barra"><b style="width:72px"></b>2,39</div></td><td>Sí: 0,32 &gt; 0,14</td><td class="n">4,7 h</td></tr>
+          <tr><td>Random Forest</td><td><div class="barra"><b class="base" style="width:81px"></b>2,69</div><div class="barra"><b style="width:80px"></b>2,65</div></td><td>No: 0,04 &lt; 0,14</td><td class="n">6,1 h</td></tr>
+          <tr><td>MLP</td><td><div class="barra"><b class="base" style="width:82px"></b>2,72</div><div class="barra"><b style="width:81px"></b>2,68</div></td><td>No: 0,04 &lt; 0,12</td><td class="n">65 h</td></tr>
         </tbody>
       </table><p class="sub">“¿Mejora real?” compara la mejora con cuánto varía el resultado entre pliegues.</p></div>
       <div class="tabla"><table class="dec">
@@ -205,6 +206,7 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
           <tr><td>Optuna (búsqueda inteligente) en vez de rejilla</td><td>Aprende de cada prueba; con 30, una rejilla apenas prueba 2–3 valores.</td></tr>
           <tr><td>Se busca el menor costo 3:1, no el menor MAE</td><td>El PDF permite cambiar de métrica justificando. El MAE premia el valor típico; el costo 3:1, predecir un poco más alto.</td></tr>
           <tr><td>Mejora menor que la variación = no cuenta</td><td>Regla del PDF: puede ser suerte.</td></tr>
+          <tr><td>Tras 2 reinicios del servidor, se reanudó cambiando la semilla</td><td>Sin eso repetía las mismas pruebas; el MLP repitió 2 y no se cuentan.</td></tr>
         </tbody>
       </table></div>
     </div>
@@ -216,20 +218,22 @@ tr.gana td { background: var(--accent-soft); font-weight: 600; }
       <div class="tabla"><table>
         <thead><tr><th>Modelo</th><th>MAE</th><th>Costo 3:1</th><th>Bicis sin anticipar</th><th>recall@10</th></tr></thead>
         <tbody>
-          <tr class="gana"><td>Champion: LightGBM</td><td class="n">1,715</td><td><div class="barra"><b style="width:53px"></b>2,45</div></td><td class="n">746 mil</td><td class="n">0,713</td></tr>
-          <tr><td>Challenger: MLP</td><td class="n">1,431</td><td><div class="barra"><b style="width:62px"></b>2,86</div></td><td class="n">1,45 M</td><td class="n">0,706</td></tr>
-          <tr><td>Promedio histórico</td><td class="n">1,570</td><td><div class="barra"><b class="base" style="width:68px"></b>3,15</div></td><td class="n">1,61 M</td><td class="n">0,703</td></tr>
+          <tr class="gana"><td>Champion: LightGBM</td><td class="n">1,703</td><td><div class="barra"><b style="width:53px"></b>2,42</div></td><td class="n">727 mil</td><td class="n">0,699</td></tr>
+          <tr><td>Challenger: MLP</td><td class="n">1,411</td><td><div class="barra"><b style="width:61px"></b>2,82</div></td><td class="n">1,43 M</td><td class="n">0,716</td></tr>
+          <tr><td>Promedio × 1,35 (ajustado al costo)</td><td class="n">1,896</td><td><div class="barra"><b class="base" style="width:59px"></b>2,72</div></td><td class="n">832 mil</td><td class="n">0,708</td></tr>
+          <tr><td>Promedio histórico</td><td class="n">1,560</td><td><div class="barra"><b class="base" style="width:68px"></b>3,14</div></td><td class="n">1,60 M</td><td class="n">0,711</td></tr>
           <tr><td>Predecir siempre 2</td><td class="n">2,877</td><td><div class="barra"><b class="base" style="width:150px"></b>6,91</div></td><td class="n">4,09 M</td><td class="n">—</td></tr>
           <tr><td>Solo inventario · al azar</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">0,621 · 0,280</td></tr>
         </tbody>
-      </table><p class="sub">Frente al promedio histórico: −22 % de costo y −54 % de bicis sin anticipar. recall@10: empate, no empeora.</p></div>
+      </table><p class="sub">Frente al promedio histórico: −23 % de costo y −55 % de bicis sin anticipar. recall@10: empate estadístico con las bases (no empeora, pero tampoco ordena mejor). v1 como referencia: costo 2,45, MAE 1,715.</p></div>
       <div class="tabla"><table class="dec">
         <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
         <tbody>
           <tr><td>Regla escrita antes de mirar el test</td><td>Gana el menor costo de validación si no pierde recall@10 frente al promedio histórico.</td></tr>
-          <tr><td>Champion LightGBM; challenger MLP</td><td>Diferencia 0,30, mayor que la variación entre pliegues. El MLP le gana al RF por 0,0001: empate.</td></tr>
+          <tr><td>Champion LightGBM; challenger MLP</td><td>Diferencia 0,29, mayor que la variación entre pliegues (0,14).</td></tr>
           <tr><td>Registro: <code>ecobici-modelo</code> v1 @champion, v2 @challenger</td><td>Cargado desde el registro, da exactamente las mismas métricas.</td></tr>
-          <tr><td>v2 con el 100 % de los datos en el H200</td><td>Hay tiempo hasta el domingo 29. La v2 es la entrega final, mejor o peor; la v1 queda como comparación.</td></tr>
+          <tr><td>Solo compiten modelos que se pueden registrar (≤ 400 MB)</td><td>El RF ajustado quedó 2.º en validación, pero pesa ~20 GB: tardaría ~7 h en servirse. Regla fijada antes del test.</td></tr>
+          <tr><td>¿Por qué predice lo que predice?</td><td>Pesan sobre todo la estación y la hora, luego el día y las salidas de la última hora.</td></tr>
         </tbody>
       </table></div>
     </div>
